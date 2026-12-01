@@ -828,27 +828,38 @@ $btnRunFix.Add_Click({
     $script:FixRowsByKey = @{}
     foreach ($row in $rows) { $script:FixRowsByKey[[string]$row.SuppressKey] = $row }
 
-    $script:BgPowerShell = [powershell]::Create()
-    $script:BgPowerShell.Runspace = $script:BgRunspace
-    [void]$script:BgPowerShell.AddScript({
-        param($SiteCode, $SMSProvider, $Findings, $State)
-        try {
-            if (-not (Test-CMConnection)) {
-                if (-not (Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
-                    $State.ErrorMsg = "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)."; return
+    try {
+        $script:BgPowerShell = [powershell]::Create()
+        $script:BgPowerShell.Runspace = $script:BgRunspace
+        [void]$script:BgPowerShell.AddScript({
+            param($SiteCode, $SMSProvider, $Findings, $State)
+            try {
+                if (-not (Test-CMConnection)) {
+                    if (-not (Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
+                        $State.ErrorMsg = "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)."; return
+                    }
                 }
+                $results = @{}
+                foreach ($f in @($Findings)) {
+                    $results[[string]$f.SuppressKey] = Invoke-HygieneFix -Finding $f -Confirm:$false
+                }
+                $State.Results = $results
             }
-            $results = @{}
-            foreach ($f in @($Findings)) {
-                $results[[string]$f.SuppressKey] = Invoke-HygieneFix -Finding $f -Confirm:$false
-            }
-            $State.Results = $results
-        }
-        catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
-        finally { $State.Done = $true }
-    }).AddArgument([string]$global:Prefs.SiteCode).AddArgument([string]$global:Prefs.SMSProvider).AddArgument($findings).AddArgument($script:BgState)
+            catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
+            finally { $State.Done = $true }
+        }).AddArgument([string]$global:Prefs.SiteCode).AddArgument([string]$global:Prefs.SMSProvider).AddArgument($findings).AddArgument($script:BgState)
 
-    $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
+        $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
+    }
+    catch {
+        # Nothing started. The window must not stay locked.
+        Write-Log ('Run Fix did not start: {0}' -f $_.Exception.Message) -Level ERROR -Quiet
+        Dispose-BgWork
+        Add-LogLine 'Run Fix did not start. Nothing was changed. The log file has the details.' -Level ERROR
+        Set-StatusText 'Run Fix did not start - see log.'
+        $btnRunFix.IsEnabled = $true
+        return
+    }
     $script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:BgTimer.Interval = [TimeSpan]::FromMilliseconds(150)
     $script:BgTimer.Add_Tick({
