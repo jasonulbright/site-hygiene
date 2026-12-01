@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The window does not close, and Options does not open, while Run Fix changes the site.
+
+### Added
+
+- Tooltips for the scan area check boxes in Options.
+
 ## [2026.11.25.0044] - 2026-11-25
 
 ### Fixed

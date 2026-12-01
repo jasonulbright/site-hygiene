@@ -760,6 +760,17 @@ function Reset-BgConnection {
     $btnRefreshAll.IsEnabled = $true
 }
 
+function Test-FixRunning {
+    # Returns $true, and says why, while Run Fix changes the site. Closing the window or the background runspace then
+    # would cut the fixes off with no report.
+    param([Parameter(Mandatory)][string]$Action)
+    if (-not ($script:BgPowerShell -and $script:BgKind -eq 'Fix')) { return $false }
+    $text = ('{0}: Run Fix still changes the site. Wait until the log reports the result.' -f $Action)
+    Add-LogLine $text -Level WARN
+    Set-StatusText $text
+    return $true
+}
+
 function Test-BgBusy {
     param([Parameter(Mandatory)][string]$Action)
     if ($script:BgPowerShell) {
@@ -1885,6 +1896,7 @@ $btnCopySummary.Add_Click({
 function Show-OptionsDialog {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Modal dialog show / dispose; reads as a single action.')]
     param()
+    if (Test-FixRunning -Action 'Options') { return }
     $dlgXaml = @'
 <Controls:MetroWindow
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -2171,6 +2183,7 @@ function Show-OptionsDialog {
         $cb = New-Object System.Windows.Controls.CheckBox
         $cb.Content   = $(if ($_.Slow) { '{0} (slow)' -f $_.Title } else { $_.Title })
         $cb.Tag       = $_.Id
+        $cb.ToolTip   = $(if ($_.Slow) { 'Include this area in a scan; it reads the site once for each object.' } else { 'Include this area in a scan.' })
         $cb.FontSize  = 12
         $cb.Margin    = [System.Windows.Thickness]::new(0, 3, 0, 3)
         $cb.IsChecked = ($savedScopes.Count -eq 0 -or $_.Id -in $savedScopes)
@@ -2670,6 +2683,10 @@ $btnShowBlockers.Add_Click({
 $global:WindowStatePath = Join-Path $PSScriptRoot 'SiteHygiene.windowstate.json'
 
 $window.Add_Closing({
+    param($s, $e)
+    $null = $s
+    # A site change in progress is not cut off: the window stays until Run Fix has reported.
+    if (Test-FixRunning -Action 'Close') { $e.Cancel = $true; return }
     try {
         Save-WindowState -Window $window -Path $global:WindowStatePath -ExtraState @{ ActiveView = $script:ActiveView }
         Stop-AutoRefresh
