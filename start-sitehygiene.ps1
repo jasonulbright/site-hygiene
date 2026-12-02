@@ -760,6 +760,17 @@ function Reset-BgConnection {
     $btnRefreshAll.IsEnabled = $true
 }
 
+function Test-FixRunning {
+    # Returns $true, and says why, while Run Fix changes the site. Closing the window or the background runspace then
+    # would cut the fixes off with no report.
+    param([Parameter(Mandatory)][string]$Action)
+    if (-not ($script:BgPowerShell -and $script:BgKind -eq 'Fix')) { return $false }
+    $text = ('{0}: Run Fix still changes the site. Wait until the log reports the result.' -f $Action)
+    Add-LogLine $text -Level WARN
+    Set-StatusText $text
+    return $true
+}
+
 function Test-BgBusy {
     param([Parameter(Mandatory)][string]$Action)
     if ($script:BgPowerShell) {
@@ -817,27 +828,38 @@ $btnRunFix.Add_Click({
     $script:FixRowsByKey = @{}
     foreach ($row in $rows) { $script:FixRowsByKey[[string]$row.SuppressKey] = $row }
 
-    $script:BgPowerShell = [powershell]::Create()
-    $script:BgPowerShell.Runspace = $script:BgRunspace
-    [void]$script:BgPowerShell.AddScript({
-        param($SiteCode, $SMSProvider, $Findings, $State)
-        try {
-            if (-not (Test-CMConnection)) {
-                if (-not (Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
-                    $State.ErrorMsg = "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)."; return
+    try {
+        $script:BgPowerShell = [powershell]::Create()
+        $script:BgPowerShell.Runspace = $script:BgRunspace
+        [void]$script:BgPowerShell.AddScript({
+            param($SiteCode, $SMSProvider, $Findings, $State)
+            try {
+                if (-not (Test-CMConnection)) {
+                    if (-not (Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
+                        $State.ErrorMsg = "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)."; return
+                    }
                 }
+                $results = @{}
+                foreach ($f in @($Findings)) {
+                    $results[[string]$f.SuppressKey] = Invoke-HygieneFix -Finding $f -Confirm:$false
+                }
+                $State.Results = $results
             }
-            $results = @{}
-            foreach ($f in @($Findings)) {
-                $results[[string]$f.SuppressKey] = Invoke-HygieneFix -Finding $f -Confirm:$false
-            }
-            $State.Results = $results
-        }
-        catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
-        finally { $State.Done = $true }
-    }).AddArgument([string]$global:Prefs.SiteCode).AddArgument([string]$global:Prefs.SMSProvider).AddArgument($findings).AddArgument($script:BgState)
+            catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
+            finally { $State.Done = $true }
+        }).AddArgument([string]$global:Prefs.SiteCode).AddArgument([string]$global:Prefs.SMSProvider).AddArgument($findings).AddArgument($script:BgState)
 
-    $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
+        $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
+    }
+    catch {
+        # Nothing started. The window must not stay locked.
+        Write-Log ('Run Fix did not start: {0}' -f $_.Exception.Message) -Level ERROR -Quiet
+        Dispose-BgWork
+        Add-LogLine 'Run Fix did not start. Nothing was changed. The log file has the details.' -Level ERROR
+        Set-StatusText 'Run Fix did not start - see log.'
+        $btnRunFix.IsEnabled = $true
+        return
+    }
     $script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:BgTimer.Interval = [TimeSpan]::FromMilliseconds(150)
     $script:BgTimer.Add_Tick({
@@ -1885,6 +1907,7 @@ $btnCopySummary.Add_Click({
 function Show-OptionsDialog {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Modal dialog show / dispose; reads as a single action.')]
     param()
+    if (Test-FixRunning -Action 'Options') { return }
     $dlgXaml = @'
 <Controls:MetroWindow
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -2171,6 +2194,7 @@ function Show-OptionsDialog {
         $cb = New-Object System.Windows.Controls.CheckBox
         $cb.Content   = $(if ($_.Slow) { '{0} (slow)' -f $_.Title } else { $_.Title })
         $cb.Tag       = $_.Id
+        $cb.ToolTip   = $(if ($_.Slow) { 'Include this area in a scan; it reads the site once for each object.' } else { 'Include this area in a scan.' })
         $cb.FontSize  = 12
         $cb.Margin    = [System.Windows.Thickness]::new(0, 3, 0, 3)
         $cb.IsChecked = ($savedScopes.Count -eq 0 -or $_.Id -in $savedScopes)
@@ -2670,6 +2694,10 @@ $btnShowBlockers.Add_Click({
 $global:WindowStatePath = Join-Path $PSScriptRoot 'SiteHygiene.windowstate.json'
 
 $window.Add_Closing({
+    param($s, $e)
+    $null = $s
+    # A site change in progress is not cut off: the window stays until Run Fix has reported.
+    if (Test-FixRunning -Action 'Close') { $e.Cancel = $true; return }
     try {
         Save-WindowState -Window $window -Path $global:WindowStatePath -ExtraState @{ ActiveView = $script:ActiveView }
         Stop-AutoRefresh

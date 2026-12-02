@@ -620,3 +620,36 @@ Describe 'Add-RelationshipTreeNodes' {
         $parent.Items.Count | Should -Be 0
     }
 }
+
+Describe 'A Run Fix that does not start leaves the window free (Q-143)' {
+    It 'does not keep the mark of a running fix' {
+        foreach ($text in @(Get-ScriptFunctionText -Path $script:ShellPath -Name 'Test-FixRunning')) { . ([scriptblock]::Create($text)) }
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
+        $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $n.Member.Extent.Text -eq 'Add_Click' -and $n.Expression.Extent.Text -eq '$btnRunFix' }, $true))
+        $found.Count | Should -Be 1
+        $body = $found[0].Arguments[0].ScriptBlock.Extent.Text
+        $handler = [scriptblock]::Create($body.Substring(1, $body.Length - 2))
+
+        $script:Reported = New-Object System.Collections.Generic.List[string]
+        function Get-RunnableSelection { [pscustomobject]@{ CheckId = 'APP-01'; ObjectName = 'One'; FixScript = 'fix'; SuppressKey = 'k' } }
+        function Test-BgBusy { param($Action) $null = $Action; $false }
+        function Show-ConfirmDialog { param($Title, $Message, $Owner) $null = $Title, $Message, $Owner; $true }
+        # A runspace that cannot be assigned: the start of the background work throws.
+        function Initialize-BgRunspace { $script:BgRunspace = 'no runspace' }
+        Set-Item -Path 'function:Dispose-BgWork' -Value { $script:BgPowerShell = $null; $script:BgInvokeHandle = $null; $script:BgKind = '' }
+        function Add-LogLine { param($Message, $Level) $null = $Level; $script:Reported.Add([string]$Message) }
+        function Set-StatusText { param($Text) $null = $Text }
+        Set-Item -Path 'function:Write-Log' -Value { param($Message, $Level, [switch]$Quiet) $null = $Message, $Level, $Quiet }
+        $global:Prefs = @{ SiteCode = 'XYZ'; SMSProvider = 'sms01' }
+        $btnRunFix = [pscustomobject]@{ IsEnabled = $true }
+        $window = $null
+        $script:BgPowerShell = $null
+        $script:BgKind = ''
+
+        { & $handler } | Should -Not -Throw
+        Test-FixRunning -Action 'Close' | Should -BeFalse
+        $btnRunFix.IsEnabled | Should -BeTrue
+        $script:Reported -join '|' | Should -Match 'Run Fix did not start\. Nothing was changed\.'
+    }
+}
