@@ -5,6 +5,11 @@
 ### Fixed
 
 - The window does not close, and Options does not open, while Run Fix changes the site.
+- A site action enters the site drive again when an earlier action left the location on another drive.
+- An error that a site action writes without stopping is reported, with the result of the steps that finished.
+- Cancel of a read-only action stops the items that are still queued.
+- The vendored SuiteCommon rejects a handoff that is too deep to check or is an array, and reads and writes one file for a relative path.
+- An abandoned background pipeline is disposed after it stops.
 
 ### Added
 
