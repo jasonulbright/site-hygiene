@@ -752,6 +752,53 @@ Describe 'Invoke-HygieneScan with relationship data' {
         $data = New-HygData
         { Invoke-HygieneScan -Data $data } | Should -Not -Throw
     }
+
+    It 'reports each relationship check as skipped when the read of the relationships failed' {
+        $data = New-HygData
+        $f = @(Invoke-HygieneScan -Data $data -Scopes 'AppRelationships' -RelationshipDataFailed)
+        $f.Count | Should -Be 15
+        @($f | Where-Object { $_.Category -ne 'Scan' -or $_.Severity -ne 'Info' }).Count | Should -Be 0
+        $names = @($f | ForEach-Object { $_.ObjectName })
+        foreach ($id in 'SUP-01', 'SUP-04', 'DEP-01', 'DEP-05', 'REL-01', 'APP-04', 'APP-07', 'TSQ-06') { $names | Should -Contain "Check $id skipped" }
+        @($f | Where-Object { $_.CheckId -eq 'SUP-01' })[0].Evidence | Should -Match 'read of the application relationships failed'
+        $catalog = @(Get-HygieneCheckCatalog | ForEach-Object { $_.Id })
+        @($f | Where-Object { $_.CheckId -notin $catalog }).Count | Should -Be 0 -Because 'a skipped finding carries a catalog id'
+    }
+
+    It 'does not read clean in the Summary after a failed relationship read' {
+        $f = @(Invoke-HygieneScan -Data (New-HygData) -Scopes 'AppRelationships' -RelationshipDataFailed)
+        $summary = @(Get-HygieneScanSummary -Findings $f)
+        foreach ($id in 'SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'DEP-01', 'DEP-02', 'DEP-03', 'DEP-04', 'DEP-05', 'REL-01', 'APP-04', 'APP-07', 'APP-08', 'TSQ-05', 'TSQ-06') {
+            ($summary | Where-Object CheckId -eq $id).Findings | Should -BeGreaterThan 0 -Because "$id is skipped"
+        }
+        ($summary | Where-Object CheckId -eq 'APP-01').Findings | Should -Be 0
+    }
+
+    It 'maps every row of the check table onto catalog ids, so a skipped row shows in the Summary' {
+        $catalog = @(Get-HygieneCheckCatalog | ForEach-Object { $_.Id })
+        $rowIds = @(InModuleScope SiteHygieneCommon { Get-HygScanPlan | ForEach-Object { $_.Id } })
+        foreach ($rowId in $rowIds) {
+            foreach ($id in @(Get-HygCheckCoverage -PlanId $rowId)) { $catalog | Should -Contain $id -Because "row $rowId" }
+        }
+    }
+
+    It 'shows a row whose dataset failed in the Summary under its catalog ids' {
+        $data = New-HygData
+        $data | Add-Member -NotePropertyName FailedDatasets -NotePropertyValue @('ContentStatus') -Force
+        $summary = @(Get-HygieneScanSummary -Findings @(Invoke-HygieneScan -Data $data -Scopes 'Content'))
+        foreach ($id in 'CNT-01', 'CNT-02', 'CNT-03') { ($summary | Where-Object CheckId -eq $id).Findings | Should -BeGreaterThan 0 }
+    }
+
+    It 'adds no skipped finding for a scan that leaves the relationship checks out' {
+        $data = New-HygData
+        @(Invoke-HygieneScan -Data $data -Scopes 'Packages' -RelationshipDataFailed).Count | Should -Be 0
+    }
+
+    It 'adds no skipped finding when relationship data was read' {
+        $data = New-HygData
+        $rel = New-HygRelData -Apps @((New-HygRelApp -CI_ID 1 -Name 'A' -Model 'S/A'))
+        @(Invoke-HygieneScan -Data $data -RelationshipData $rel -Scopes 'AppRelationships' -RelationshipDataFailed | Where-Object { $_.ObjectName -like 'Check * skipped' }).Count | Should -Be 0
+    }
 }
 
 Describe 'Get-HygieneSuppressionKey' {
@@ -763,6 +810,29 @@ Describe 'Get-HygieneSuppressionKey' {
     }
 }
 
+
+Describe 'The fix text of SUP-03 and DEP-03' {
+    It 'uses the enable statement for SUP-03 and DEP-03 and not Resume-CMApplication, which leaves IsEnabled as it is' {
+        $apps = @(
+            (New-HygRelApp -CI_ID 1 -Name 'New' -Model 'S/N' -IsEnabled $false -Xml (New-HygAppXml -SupersedesModels @('S/O'))),
+            (New-HygRelApp -CI_ID 2 -Name 'Old' -Model 'S/O')
+        )
+        $f = @(Test-HygRelationshipChecks -RelationshipData (New-HygRelData -Apps $apps) | Where-Object CheckId -eq 'SUP-03')
+        $f.Count | Should -Be 1
+        $f[0].FixScript | Should -Match 'IsEnabled = \$true'
+        $f[0].FixScript | Should -Match "\$m = 'S/N'"
+        $f[0].FixScript | Should -Not -Match 'Resume-CMApplication'
+        $deps = @(
+            (New-HygRelApp -CI_ID 1 -Name 'Parent' -Model 'S/P' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/D'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 2 -Name 'Target' -Model 'S/D' -IsEnabled $false)
+        )
+        $g = @(Test-HygRelationshipChecks -RelationshipData (New-HygRelData -Apps $deps) | Where-Object CheckId -eq 'DEP-03')
+        $g.Count | Should -Be 1
+        $g[0].FixScript | Should -Match "\$m = 'S/D'"
+        $g[0].FixScript | Should -Not -Match 'Resume-CMApplication'
+        Test-HygieneFixExecutable -FixScript $g[0].FixScript | Should -BeTrue
+    }
+}
 
 Describe 'Build-HygRelationshipTree' {
     It 'builds a nested chain rooted at the top superseding app' {
@@ -804,6 +874,43 @@ Describe 'Build-HygRelationshipTree' {
         }
         & $walk $tree
         ($flat | Where-Object { $_ -match 'circular reference' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'lists a loop that no other chain leads to, next to an unrelated chain' {
+        $rel = New-HygRelData -Apps @(
+            (New-HygRelApp -CI_ID 1 -Name 'LoopA' -Model 'S/A' -IsSuperseding $true -Xml (New-HygAppXml -SupersedesModels @('S/B'))),
+            (New-HygRelApp -CI_ID 2 -Name 'LoopB' -Model 'S/B' -IsSuperseding $true -Xml (New-HygAppXml -SupersedesModels @('S/A'))),
+            (New-HygRelApp -CI_ID 3 -Name 'Newer' -Model 'S/C' -IsSuperseding $true -Xml (New-HygAppXml -SupersedesModels @('S/D'))),
+            (New-HygRelApp -CI_ID 4 -Name 'Older' -Model 'S/D')
+        )
+        $tree = @(Build-HygRelationshipTree -RelationshipData $rel -Kind Supersedence)
+        $listed = New-Object System.Collections.Generic.List[string]
+        $walk = $null
+        $walk = { param($Nodes) foreach ($n in $Nodes) { $listed.Add([string]$n.Label); & $walk @($n.Children) } }
+        & $walk $tree
+        foreach ($name in 'LoopA', 'LoopB', 'Newer', 'Older') { @($listed | Where-Object { $_ -like "$name*" }).Count | Should -BeGreaterThan 0 -Because "$name must be in the tree" }
+        @($tree | Where-Object { $_.Label -like 'Newer*' }).Count | Should -Be 1
+        @($tree | Where-Object { $_.Label -like 'Loop*' }).Count | Should -Be 1 -Because 'one tree shows the loop once'
+        @($listed | Where-Object { $_ -match 'circular reference' }).Count | Should -BeGreaterThan 0
+    }
+
+    It 'lists every separate loop, and a loop with a tail, of a dependency graph' {
+        $rel = New-HygRelData -Apps @(
+            (New-HygRelApp -CI_ID 1 -Name 'P1' -Model 'S/P1' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/P2'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 2 -Name 'P2' -Model 'S/P2' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/P1'; State = 'Required' }, @{ Model = 'S/Tail'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 3 -Name 'Tail' -Model 'S/Tail'),
+            (New-HygRelApp -CI_ID 4 -Name 'Q1' -Model 'S/Q1' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/Q2'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 5 -Name 'Q2' -Model 'S/Q2' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/Q1'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 6 -Name 'Root' -Model 'S/Root' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/Leaf'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 7 -Name 'Leaf' -Model 'S/Leaf')
+        )
+        $tree = @(Build-HygRelationshipTree -RelationshipData $rel -Kind Dependency)
+        $listed = New-Object System.Collections.Generic.List[string]
+        $walk = $null
+        $walk = { param($Nodes) foreach ($n in $Nodes) { $listed.Add([string]$n.Label); & $walk @($n.Children) } }
+        & $walk $tree
+        foreach ($name in 'P1', 'P2', 'Tail', 'Q1', 'Q2', 'Root', 'Leaf') { @($listed | Where-Object { $_ -like "$name*" }).Count | Should -BeGreaterThan 0 -Because "$name must be in the tree" }
+        $tree.Count | Should -Be 3
     }
 
     It 'marks a disabled child with a warn glyph' {
@@ -1554,8 +1661,8 @@ Describe 'Content distribution checks' {
         $data = New-HygContentData -ContentStatus @()
         $data.FailedDatasets = @('ContentStatus')
         $f = @(Invoke-HygieneScan -Data $data -Scopes 'Content')
-        @($f | Where-Object { $_.CheckId -like 'CNT-0*' }).Count | Should -Be 0
-        @($f | Where-Object { $_.Category -eq 'Scan' }).Count | Should -Be 1
+        @($f | Where-Object { $_.CheckId -like 'CNT-0*' -and $_.Category -ne 'Scan' }).Count | Should -Be 0
+        @($f | Where-Object { $_.Category -eq 'Scan' }).Count | Should -Be 3 -Because 'one skipped finding for each catalog check of the row'
     }
 }
 
@@ -2053,7 +2160,22 @@ Describe 'Get-HygRelationshipInventory' {
         $depRequired = $rows | Where-Object { $_.Kind -eq 'Dependency' -and $_.TargetName -eq 'New' }
         $depRequired.Status | Should -Be 'Healthy'
         $depRequired.DependencyState | Should -Be 'Required'
-        ($rows | Where-Object { $_.Kind -eq 'Dependency' -and $_.TargetName -eq 'NoContent' }).Status | Should -Be 'Missing Content'
+        ($rows | Where-Object { $_.Kind -eq 'Dependency' -and $_.TargetName -eq 'NoContent' }).Status | Should -Be 'No Content Reported'
+    }
+
+    It 'words the no-content inventory status the way DEP-05 does, as a signal and not as a failure' {
+        $rel = New-HygRelData -Apps @(
+            (New-HygRelApp -CI_ID 1 -Name 'Parent' -Model 'S/P' -Xml (New-HygAppXml -Dependencies @(@{ Model = 'S/D'; State = 'Required' }))),
+            (New-HygRelApp -CI_ID 2 -Name 'Script target' -Model 'S/D' -HasContent $false)
+        )
+        $status = (@(Get-HygRelationshipInventory -RelationshipData $rel) | Where-Object { $_.Kind -eq 'Dependency' }).Status
+        $status | Should -Be 'No Content Reported'
+        $status | Should -Not -Match 'Missing'
+        $f = @(Test-HygRelationshipChecks -RelationshipData $rel | Where-Object CheckId -eq 'DEP-05')
+        $f.Count | Should -Be 1
+        $f[0].Severity | Should -Be 'Info'
+        $f[0].Evidence | Should -Match 'not evidence of an installation or distribution failure'
+        (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Module\SiteHygieneCommon.psm1') -Raw) | Should -Not -Match 'Missing Content'
     }
 
     It 'marks both edges of a loop Circular and stops the chain depth at the loop' {

@@ -5,7 +5,7 @@
 BeforeAll {
     . "$PSScriptRoot\TestHelpers.ps1"
     Import-AppModule
-    $script:Stubs = New-CmStub -Name 'Get-CMApplication', 'Get-CMApplicationRevisionHistory', 'Remove-CMApplicationRevisionHistory', 'Resume-CMApplication', 'Suspend-CMApplication'
+    $script:Stubs = New-CmStub -Name 'Get-CMSecurityRole', 'Get-CMAdministrativeUser', 'Get-CMApplication', 'Get-CMApplicationRevisionHistory', 'Remove-CMApplicationRevisionHistory', 'Resume-CMApplication', 'Suspend-CMApplication'
 
     $script:NsD = 'http://schemas.microsoft.com/SystemCenterConfigurationManager/2009/AppMgmtDigest'
     $script:NsR = 'http://schemas.microsoft.com/SystemsCenterConfigurationManager/2009/06/14/Rules'
@@ -101,9 +101,60 @@ Describe 'The relationship data and the SUP-01 finding' {
 Describe 'Get-HygSupersedencePlan' {
     BeforeEach {
         $script:present = @{}
+        $script:denied = $null
+        $script:limit = $null
+        Mock Get-HygScopeLimit { $script:limit } -ModuleName SiteHygieneCommon
         Mock Get-CMApplication {
+            if ($script:denied -and $ModelName -eq $script:denied) { throw 'Access denied.' }
             if ($ModelName -and $script:present.ContainsKey($ModelName)) { $script:present[$ModelName] }
         } -ModuleName SiteHygieneCommon
+    }
+
+    It 'does not treat an application whose query fails as deleted' {
+        $xml = New-SupXml -Rules @(@{ Id = 'DTRule_a'; Models = @('S/Application_here') })
+        $script:present['S/Application_new'] = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml $xml
+        $script:present['S/Application_here'] = New-SupApp -Model 'S/Application_here' -Name 'Here'
+        $script:denied = 'S/Application_here'
+        $plan = Get-HygSupersedencePlan -Target @(New-SupTarget -Key 'k1' -App 'S/Application_new' -Rule 'DTRule_a' -Ref 'S/Application_here')
+        @($plan.Rows).Count | Should -Be 0
+        @($plan.Skipped).Count | Should -Be 1
+        $plan.Skipped[0].Reason | Should -Match 'could not be read'
+        $plan.Skipped[0].Reason | Should -Match 'not treated as deleted'
+        $plan.Skipped[0].Reason | Should -Match 'Access denied'
+    }
+
+    It 'still plans a reference whose application is really gone, when the query works' {
+        $xml = New-SupXml -Rules @(@{ Id = 'DTRule_a'; Models = @('S/Application_gone') })
+        $script:present['S/Application_new'] = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml $xml
+        $plan = Get-HygSupersedencePlan -Target @(New-SupTarget -Key 'k1' -App 'S/Application_new' -Rule 'DTRule_a' -Ref 'S/Application_gone')
+        @($plan.Rows).Count | Should -Be 1
+        @($plan.Skipped).Count | Should -Be 0
+    }
+
+    It 'asks the site for the scope again at the plan, not the kept answer' {
+        $script:kept = $null
+        Mock Get-HygScopeLimit {
+            param([switch]$Refresh)
+            if ($Refresh -or -not $script:kept) { $script:kept = @{ Value = $script:limit } }
+            $script:kept.Value
+        } -ModuleName SiteHygieneCommon
+        $xml = New-SupXml -Rules @(@{ Id = 'DTRule_a'; Models = @('S/Application_gone') })
+        $script:present['S/Application_new'] = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml $xml
+        $target = New-SupTarget -Key 'k1' -App 'S/Application_new' -Rule 'DTRule_a' -Ref 'S/Application_gone'
+        @((Get-HygSupersedencePlan -Target @($target)).Rows).Count | Should -Be 1
+        $script:limit = 'The account has a limited security scope (Sales).'
+        @((Get-HygSupersedencePlan -Target @($target)).Rows).Count | Should -Be 0
+    }
+
+    It 'plans nothing when the account has a limited security scope' {
+        $xml = New-SupXml -Rules @(@{ Id = 'DTRule_a'; Models = @('S/Application_gone') })
+        $script:present['S/Application_new'] = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml $xml
+        $script:limit = 'The account has a limited security scope (Sales).'
+        $plan = Get-HygSupersedencePlan -Target @(New-SupTarget -Key 'k1' -App 'S/Application_new' -Rule 'DTRule_a' -Ref 'S/Application_gone')
+        @($plan.Rows).Count | Should -Be 0
+        @($plan.Skipped).Count | Should -Be 1
+        $plan.Skipped[0].Reason | Should -Match 'not proof that it was deleted'
+        $plan.Skipped[0].Reason | Should -Match 'limited security scope'
     }
 
     It 'lists each broken reference with its application and deployment type, and changes nothing' {
@@ -223,6 +274,8 @@ Describe 'Remove-HygBrokenSupersedence' {
         $script:rules = @(@{ Id = 'DTRule_gone'; Models = @('S/Application_gone') }, @{ Id = 'DTRule_here'; Models = @('S/Application_here') })
         $script:fail = $false
         $script:extra = $false
+        $script:denied = $null
+        $script:limit = $null
         $script:retired = $false
         $script:deployed = $false
         $script:calls = [System.Collections.ArrayList]::new()
@@ -231,7 +284,9 @@ Describe 'Remove-HygBrokenSupersedence' {
         $script:logged = [System.Collections.ArrayList]::new()
         Mock Write-Log { [void]$script:logged.Add([string]$Message) } -ModuleName SiteHygieneCommon
         Mock Get-HygSerializerInfo { [pscustomobject]@{ Loaded = $true; AssemblyFolder = 'C:\C'; AssemblyVersion = '5.2603.1.0'; ConsoleFolder = $(if ($script:serializerOk) { 'C:\C' } else { 'D:\X' }); ConsoleVersion = '5.2603.9.0' } } -ModuleName SiteHygieneCommon
+        Mock Get-HygScopeLimit { $script:limit } -ModuleName SiteHygieneCommon
         Mock Get-CMApplication {
+            if ($script:denied -and $ModelName -eq $script:denied) { throw 'Access denied.' }
             if ($ModelName -eq 'S/Application_new') { $a = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml (New-SupXml -Rules $script:rules) -CI 5; $a.CIVersion = 2 + $script:putCount; $a.IsExpired = $script:retired; $a | Add-Member -NotePropertyName IsDeployed -NotePropertyValue $script:deployed -Force; $a }
             elseif ($ModelName -and $script:apps.ContainsKey($ModelName)) { $script:apps[$ModelName] }
         } -ModuleName SiteHygieneCommon
@@ -399,6 +454,47 @@ Describe 'Remove-HygBrokenSupersedence' {
         $r.Skipped | Should -Be 1
     }
 
+    It 'refuses the write when the scope changed from unlimited to limited after an earlier answer was kept' {
+        # A stand-in that keeps its answer like the real function and asks the site again only with -Refresh.
+        $script:kept = $null
+        Mock Get-HygScopeLimit {
+            param([switch]$Refresh)
+            if ($Refresh -or -not $script:kept) { $script:kept = @{ Value = $script:limit } }
+            $script:kept.Value
+        } -ModuleName SiteHygieneCommon
+        $script:limit = $null
+        $r1 = Remove-HygBrokenSupersedence -Plan $script:plan
+        $r1.Success | Should -BeTrue
+        $script:putCount | Should -Be 1
+        $script:limit = 'The account has a limited security scope (Sales).'
+        $r2 = Remove-HygBrokenSupersedence -Plan $script:plan
+        $r2.Success | Should -BeFalse
+        $r2.Message | Should -Match 'not proof that it was deleted'
+        $script:putCount | Should -Be 1
+    }
+
+    It 'removes nothing when the query of the referenced application fails' {
+        $script:denied = 'S/Application_gone'
+        $r = Remove-HygBrokenSupersedence -Plan $script:plan
+        $script:putCount | Should -Be 0
+        $r.Removed | Should -Be 0
+        $r.Skipped | Should -Be 1
+        $r.Results[0].Result | Should -Be 'Skipped'
+        $r.Results[0].Message | Should -Match 'could not be read'
+        $r.Results[0].Message | Should -Match 'not treated as deleted'
+        @($script:rules | ForEach-Object { $_.Id }) | Should -Be @('DTRule_gone', 'DTRule_here')
+    }
+
+    It 'refuses to write when the account has a limited security scope' {
+        $script:limit = 'The account has a limited security scope (Sales).'
+        $r = Remove-HygBrokenSupersedence -Plan $script:plan
+        $r.Success | Should -BeFalse
+        $r.Message | Should -Match 'not proof that it was deleted'
+        $r.Message | Should -Match 'Nothing was changed'
+        $script:putCount | Should -Be 0
+        $r.Results[0].Result | Should -Be 'Skipped'
+    }
+
     It 'has nothing to do for an empty plan' {
         $r = Remove-HygBrokenSupersedence -Plan ([pscustomobject]@{ Rows = @(); Applications = @() })
         $r.Success | Should -BeTrue
@@ -408,6 +504,7 @@ Describe 'Remove-HygBrokenSupersedence' {
 
 Describe 'Test-HygSupersedenceRecheck' {
     It 'runs SUP-01 again on fresh data and counts what is left, with the old revisions' {
+        Mock Get-HygScopeLimit { $null } -ModuleName SiteHygieneCommon
         $script:rules = @(@{ Id = 'DTRule_gone'; Models = @('S/Application_gone') })
         Mock Get-CMApplication {
             if ($ModelName -eq 'S/Application_new') { $a = New-SupApp -Model 'S/Application_new' -Name 'New App' -Xml (New-SupXml -Rules $script:rules) -CI 7; $a.CIVersion = 3; $a }
@@ -419,5 +516,165 @@ Describe 'Test-HygSupersedenceRecheck' {
         $script:rules = @()
         $after = Test-HygSupersedenceRecheck -ApplicationModelName 'S/Application_new'
         $after.Remaining | Should -Be 0
+    }
+}
+
+Describe 'Get-HygScopeLimit' {
+    BeforeAll {
+        $script:me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+        # Application read is object type 31 with bit 0, as the roles of a lab site list it.
+        $script:roleTable = @{
+            SMS0001R = @(@{ T = 31; G = 0x30022C17 })   # Full Administrator
+            SMS0002R = @(@{ T = 31; G = 0x10000001 })   # Read-only Analyst
+            SMS0004R = @(@{ T = 6; G = 0x307D4417 })    # Asset Manager: no application row
+            SMS0009R = @(@{ T = 31; G = 0x30022C17 })   # Application Administrator
+        }
+        function New-ScopePerm { param([string]$Scope, [string]$ScopeName, [string]$Role, [string]$RoleName, [int]$Type = 29) [pscustomobject]@{ CategoryID = $Scope; CategoryName = $ScopeName; CategoryTypeID = $Type; RoleID = $Role; RoleName = $RoleName } }
+        function Set-ScopeMocks {
+            param([object[]]$Permissions)
+            $script:perms = $Permissions
+            Mock Get-CMAdministrativeUser { @([pscustomobject]@{ LogonName = $script:me; Permissions = $script:perms }, [pscustomobject]@{ LogonName = 'CONTOSO\other'; Permissions = @() }) } -ModuleName SiteHygieneCommon
+            Mock Get-CMSecurityRole {
+                $rows = $script:roleTable[$Id]
+                if (-not $rows) { throw "No role $Id" }
+                [pscustomobject]@{ Operations = @($rows | ForEach-Object { [pscustomobject]@{ ObjectTypeID = $_.T; GrantedOperations = [uint32]$_.G } }) }
+            } -ModuleName SiteHygieneCommon
+        }
+    }
+    BeforeEach { Clear-HygScopeLimitCache }
+
+    It 'is null when the All scope is paired with a role that reads applications' {
+        Set-ScopeMocks @((New-ScopePerm 'SMS00ALL' 'All' 'SMS0002R' 'Read-only Analyst'))
+        Get-HygScopeLimit -Refresh | Should -BeNullOrEmpty
+    }
+
+    It 'is null for a role with application read on All even when another scope has a role without it' {
+        Set-ScopeMocks @((New-ScopePerm 'SCOPE1' 'Sales' 'SMS0004R' 'Asset Manager'), (New-ScopePerm 'SMS00ALL' 'All' 'SMS0001R' 'Full Administrator'))
+        Get-HygScopeLimit -Refresh | Should -BeNullOrEmpty
+    }
+
+    It 'stays limited when the All scope is paired only with a role that cannot read applications' {
+        Set-ScopeMocks @((New-ScopePerm 'SCOPE1' 'Sales' 'SMS0009R' 'Application Administrator'), (New-ScopePerm 'SMS00ALL' 'All' 'SMS0004R' 'Asset Manager'))
+        $limit = Get-HygScopeLimit -Refresh
+        $limit | Should -Match 'limited security scope'
+        $limit | Should -Match 'cannot read applications'
+        $limit | Should -Match 'Sales with Application Administrator'
+    }
+
+    It 'does not count a role with application read on a scope other than All, or on a collection' {
+        Set-ScopeMocks @((New-ScopePerm 'SCOPE1' 'Sales' 'SMS0009R' 'Application Administrator'), (New-ScopePerm 'SMS00ALL' 'All Systems' 'SMS0001R' 'Full Administrator' 1))
+        Get-HygScopeLimit -Refresh | Should -Match 'limited security scope'
+    }
+
+    It 'names the scopes when the account has no All scope' {
+        Set-ScopeMocks @((New-ScopePerm 'SCOPE1' 'Sales' 'SMS0009R' 'Application Administrator'))
+        Get-HygScopeLimit -Refresh | Should -Match 'Sales'
+    }
+
+    It 'is limited, and says so, when the roles cannot be read' {
+        Set-ScopeMocks @((New-ScopePerm 'SMS00ALL' 'All' 'SMS9999R' 'Unknown role'))
+        Get-HygScopeLimit -Refresh | Should -Match 'roles of the account could not be read'
+    }
+
+    It 'says so when no administrative user matches the account' {
+        Mock Get-CMAdministrativeUser { @([pscustomobject]@{ LogonName = 'CONTOSO\other'; Permissions = @() }) } -ModuleName SiteHygieneCommon
+        Get-HygScopeLimit -Refresh | Should -Match 'not found'
+    }
+
+    It 'asks the site once for the same account and again with -Refresh' {
+        Set-ScopeMocks @((New-ScopePerm 'SMS00ALL' 'All' 'SMS0001R' 'Full Administrator'))
+        $script:asked = 0
+        Mock Get-CMAdministrativeUser { $script:asked++; @([pscustomobject]@{ LogonName = $script:me; Permissions = $script:perms }) } -ModuleName SiteHygieneCommon
+        $null = Get-HygScopeLimit -Refresh
+        $null = Get-HygScopeLimit
+        $null = Get-HygScopeLimit
+        $script:asked | Should -Be 1
+        $null = Get-HygScopeLimit -Refresh
+        $script:asked | Should -Be 2
+    }
+
+    It 'keeps no failed lookup, so the next call asks again and the failure keeps refusing' {
+        $script:asked = 0
+        Mock Get-CMAdministrativeUser { $script:asked++; throw 'Access denied.' } -ModuleName SiteHygieneCommon
+        Get-HygScopeLimit | Should -Match 'could not be read'
+        Get-HygScopeLimit | Should -Match 'could not be read'
+        $script:asked | Should -Be 2
+    }
+
+    It 'drops the kept answer when a refresh fails, so the next call without -Refresh does not return the old unrestricted answer' {
+        Set-ScopeMocks @((New-ScopePerm 'SMS00ALL' 'All' 'SMS0001R' 'Full Administrator'))
+        Get-HygScopeLimit -Refresh | Should -BeNullOrEmpty
+        Get-HygScopeLimit | Should -BeNullOrEmpty
+        Mock Get-CMAdministrativeUser { throw 'Access denied.' } -ModuleName SiteHygieneCommon
+        Get-HygScopeLimit -Refresh | Should -Match 'could not be read'
+        Get-HygScopeLimit | Should -Match 'could not be read'
+    }
+
+    It 'says so when the administrative users cannot be read' {
+        Mock Get-CMAdministrativeUser { throw 'Access denied.' } -ModuleName SiteHygieneCommon
+        Get-HygScopeLimit -Refresh | Should -Match 'could not be read'
+    }
+}
+
+Describe 'Test-HygRoleReadsApplication' {
+    BeforeAll { New-CmStub -Name 'Get-CMSecurityRole' | Out-Null }
+    It 'reads bit 0 of object type 31 only' -ForEach @(
+        @{ Rows = @(@{ T = 31; G = 0x10000001 }); Expected = $true }
+        @{ Rows = @(@{ T = 31; G = 0x30022C17 }); Expected = $true }
+        @{ Rows = @(@{ T = 31; G = 0x10000000 }); Expected = $false }
+        @{ Rows = @(@{ T = 6; G = 0x307D4417 }); Expected = $false }
+        @{ Rows = @(); Expected = $false }
+    ) {
+        $script:rows = $Rows
+        Mock Get-CMSecurityRole { [pscustomobject]@{ Operations = @($script:rows | ForEach-Object { [pscustomobject]@{ ObjectTypeID = $_.T; GrantedOperations = [uint32]$_.G } }) } } -ModuleName SiteHygieneCommon
+        Test-HygRoleReadsApplication -RoleId 'SMS0001R' | Should -Be $Expected
+    }
+}
+
+Describe 'SUP-01 and DEP-01 when the account cannot see every application' {
+    BeforeAll {
+        function New-LimitData {
+            param([string]$ScopeLimit)
+            $xml = New-SupXml -Rules @(@{ Id = 'DTRule_gone'; Models = @('S/Application_gone') })
+            $app = [pscustomobject]@{ CI_ID = 5; ModelName = 'S/Application_new'; Name = 'New'; SoftwareVersion = '1'; Manufacturer = 'V'; IsEnabled = $true; IsExpired = $false; IsSuperseded = $false; IsSuperseding = $false; HasContent = $true; NumberOfDeploymentTypes = 1; SDMPackageXML = $xml }
+            $parsed = ConvertTo-HygRelationships -Applications @($app)
+            $data = [pscustomobject]@{ Apps = @{ 5 = $app }; Relationships = $parsed.Relationships }
+            if ($ScopeLimit) { $data | Add-Member -NotePropertyName ScopeLimit -NotePropertyValue $ScopeLimit }
+            $data
+        }
+    }
+
+    It 'reports a missing target as deleted, with its fix data, when the account sees everything' {
+        $f = @(Test-HygRelationshipChecks -RelationshipData (New-LimitData -ScopeLimit '') | Where-Object CheckId -eq 'SUP-01')
+        $f.Count | Should -Be 1
+        $f[0].Severity | Should -Be 'Error'
+        $f[0].FixData.Kind | Should -Be 'SupersedenceToDeletedApplication'
+    }
+
+    It 'does not report the target as deleted, and offers no fix, when the account has a limited scope' {
+        $f = @(Test-HygRelationshipChecks -RelationshipData (New-LimitData -ScopeLimit 'The account has a limited security scope (Sales).') | Where-Object CheckId -eq 'SUP-01')
+        $f.Count | Should -Be 1
+        $f[0].Severity | Should -Be 'Info'
+        $f[0].Evidence | Should -Match 'cannot find'
+        $f[0].Evidence | Should -Match 'not reported as deleted'
+        $f[0].FixData | Should -BeNullOrEmpty
+        Test-HygieneFixExecutable -FixScript $f[0].FixScript | Should -BeFalse
+    }
+
+    It 'reads the inventory status of such a reference as Not Visible, not Orphaned' {
+        $rows = @(Get-HygRelationshipInventory -RelationshipData (New-LimitData -ScopeLimit 'The account has a limited security scope (Sales).'))
+        $rows[0].Status | Should -Be 'Not Visible'
+        @(Get-HygRelationshipInventory -RelationshipData (New-LimitData -ScopeLimit ''))[0].Status | Should -Be 'Orphaned'
+    }
+
+    It 'stores the limit in the relationship data of a read, only when a reference is missing' {
+        Mock Write-Log { } -ModuleName SiteHygieneCommon
+        $script:xmlBroken = New-SupXml -Rules @(@{ Id = 'DTRule_gone'; Models = @('S/Application_gone') })
+        Mock Get-CMApplication { New-SupApp -Model 'S/Application_new' -Name 'New' -Xml $script:xmlBroken -CI 5 } -ModuleName SiteHygieneCommon
+        Mock Get-HygScopeLimit { 'The account has a limited security scope (Sales).' } -ModuleName SiteHygieneCommon
+        (Get-HygieneRelationshipData).ScopeLimit | Should -Match 'limited security scope'
+        $script:xmlClean = New-SupXml
+        Mock Get-CMApplication { New-SupApp -Model 'S/Application_new' -Name 'New' -Xml $script:xmlClean -CI 5 } -ModuleName SiteHygieneCommon
+        (Get-HygieneRelationshipData).ScopeLimit | Should -Be ''
     }
 }

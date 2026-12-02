@@ -962,7 +962,7 @@ function Invoke-Scan {
             $State.Step = 'Running hygiene checks...'
             $thresholds = Get-HygieneDefaultThresholds
             $thresholds.DeploymentOldDays = [int]$DeploymentOldDays
-            $findings = @(Invoke-HygieneScan -Data $data -Thresholds $thresholds -RelationshipData $relData -Scopes $Scopes)
+            $findings = @(Invoke-HygieneScan -Data $data -Thresholds $thresholds -RelationshipData $relData -Scopes $Scopes -RelationshipDataFailed:(($datasets -contains 'Relationships') -and -not $relData))
 
             $notes = @($data.DatasetNotes)
             if ($relData) { $notes += @($relData.DatasetNotes) }

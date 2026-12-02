@@ -290,6 +290,32 @@ function Get-HygScanPlan {
     )
 }
 
+function Get-HygCheckCoverage {
+    <#
+    .SYNOPSIS
+        The catalog check ids that one row of the check table reports under.
+
+    .DESCRIPTION
+        A row of the table can run several catalog checks (the combined relationship row, for example). The Summary counts findings by
+        catalog id, so a finding for a skipped row carries the catalog ids that the row covers. A row id that is a catalog id covers itself.
+    #>
+    param([Parameter(Mandatory)][string]$PlanId)
+    $map = @{
+        'SUP/DEP/REL'         = @('SUP-01', 'SUP-02', 'SUP-03', 'SUP-04', 'DEP-01', 'DEP-02', 'DEP-03', 'DEP-04', 'DEP-05', 'REL-01')
+        'APP-07/08 TSQ-05/06' = @('APP-07', 'APP-08', 'TSQ-05', 'TSQ-06')
+        'CNT'                 = @('CNT-01', 'CNT-02', 'CNT-03')
+        'COL-EVAL'            = @('COL-05', 'COL-06', 'COL-07', 'COL-08', 'COL-09')
+        'BND'                 = @('BND-01', 'BND-02', 'BND-03')
+        'TSQ-APP'             = @('TSQ-03', 'TSQ-04')
+        'TSQ'                 = @('TSQ-01', 'TSQ-02')
+        'DPT'                 = @('DPT-01', 'DPT-02')
+        'CFG'                 = @('CFG-01', 'CFG-02', 'CFG-03')
+        'MNT'                 = @('MNT-01', 'MNT-02')
+    }
+    if ($map.ContainsKey($PlanId)) { return $map[$PlanId] }
+    return @($PlanId)
+}
+
 function Resolve-HygScanScope {
     param([string[]]$Scopes)
     $all = @(Get-HygieneScanScope | ForEach-Object { $_.Id })
@@ -1896,12 +1922,20 @@ function Get-HygieneRelationshipData {
 
         Write-Log ("Resolved {0} relationships and {1} content locations from {2} applications" -f @($parsed.Relationships).Count, @($parsed.ContentLocations).Count, $apps.Count)
 
+        # A reference to an application that the list does not hold means "deleted" only when the account sees every application.
+        $scopeLimit = ''
+        if (@($parsed.Relationships | Where-Object { -not $_.ToAppExists }).Count -gt 0) {
+            $scopeLimit = [string](Get-HygScopeLimit -Refresh)
+            if ($scopeLimit) { Write-Log ('Missing referenced applications are not reported as deleted: {0}' -f $scopeLimit) -Level WARN }
+        }
+
         return [pscustomobject]@{
             Apps               = $lookup
             Relationships      = $parsed.Relationships
             ContentLocations   = $parsed.ContentLocations
             AutoInstallByModel = $parsed.AutoInstallByModel
             DatasetNotes       = $parsed.ParseNotes
+            ScopeLimit         = $scopeLimit
         }
     }
     catch {
@@ -1982,9 +2016,20 @@ function Test-HygRelationshipChecks {
     $rels = @($RelationshipData.Relationships)
     $sup  = @($rels | Where-Object { $_.Kind -eq 'Supersedence' })
     $dep  = @($rels | Where-Object { $_.Kind -eq 'Dependency' })
+    # Relationship data of an older shape has no ScopeLimit: nothing is limited then.
+    $scopeProperty = $RelationshipData.PSObject.Properties['ScopeLimit']
+    $scopeLimit = $(if ($scopeProperty -and $scopeProperty.Value) { [string]$scopeProperty.Value } else { '' })
 
     foreach ($r in $sup) {
         $pair = "'{0}' -> '{1}'" -f $r.FromAppName, $r.ToAppName
+        if (-not $r.ToAppExists -and $scopeLimit) {
+            New-HygieneFinding -CheckId 'SUP-01' -Severity Info -Category 'Relationships' `
+                -ObjectType 'Supersedence' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
+                -Evidence ("Supersedence on deployment type '{0}' references {1}, which this account cannot find in the site. {2} The application may exist outside what the account sees, so it is not reported as deleted." -f $r.FromDTName, $r.ToModelName, $scopeLimit) `
+                -Recommendation 'Scan again with an account that has the All security scope. Run Fix is not offered for this finding.' `
+                -FixScript ("# Scan again with an account that has the All security scope before any change to '{0}'." -f $r.FromAppName)
+            continue
+        }
         if (-not $r.ToAppExists) {
             New-HygieneFinding -CheckId 'SUP-01' -Severity Error -Category 'Relationships' `
                 -ObjectType 'Supersedence' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
@@ -2016,8 +2061,8 @@ function Test-HygRelationshipChecks {
             New-HygieneFinding -CheckId 'SUP-03' -Severity Warning -Category 'Relationships' `
                 -ObjectType 'Supersedence' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
                 -Evidence ("Superseding application '{0}' is disabled; the replacement cannot deploy while the rule stands." -f $r.FromAppName) `
-                -Recommendation 'Enable the superseding application or remove the supersedence relationship.' `
-                -FixScript ("Get-CMApplication -Name '{0}' -DisableWildcardHandling | Resume-CMApplication" -f (ConvertTo-HygQuotedLiteral $r.FromAppName))
+                -Recommendation 'Enable the superseding application or remove the supersedence relationship. Run Fix enables the application and reads the state back.' `
+                -FixScript (Get-HygApplicationEnableScript -Model ([string](& $modelOf $r.FromAppCIID)))
         }
     }
 
@@ -2031,6 +2076,14 @@ function Test-HygRelationshipChecks {
 
     foreach ($r in $dep) {
         $pair = "'{0}' -> '{1}'" -f $r.FromAppName, $r.ToAppName
+        if (-not $r.ToAppExists -and $scopeLimit) {
+            New-HygieneFinding -CheckId 'DEP-01' -Severity Info -Category 'Relationships' `
+                -ObjectType 'Dependency' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
+                -Evidence ("Dependency on deployment type '{0}' references {1}, which this account cannot find in the site. {2} The application may exist outside what the account sees, so it is not reported as deleted." -f $r.FromDTName, $r.ToModelName, $scopeLimit) `
+                -Recommendation 'Scan again with an account that has the All security scope.' `
+                -FixScript ("# Scan again with an account that has the All security scope before any change to '{0}'." -f $r.FromAppName)
+            continue
+        }
         if (-not $r.ToAppExists) {
             New-HygieneFinding -CheckId 'DEP-01' -Severity Error -Category 'Relationships' `
                 -ObjectType 'Dependency' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
@@ -2051,8 +2104,8 @@ function Test-HygRelationshipChecks {
             New-HygieneFinding -CheckId 'DEP-03' -Severity Warning -Category 'Relationships' `
                 -ObjectType 'Dependency' -ObjectId (& $modelOf $r.FromAppCIID) -ObjectName $pair `
                 -Evidence ("Dependency target '{0}' is disabled; automatic dependency installs will fail." -f $r.ToAppName) `
-                -Recommendation 'Enable the dependency target or remove the dependency.' `
-                -FixScript ("Get-CMApplication -Name '{0}' -DisableWildcardHandling | Resume-CMApplication" -f (ConvertTo-HygQuotedLiteral $r.ToAppName))
+                -Recommendation 'Enable the dependency target or remove the dependency. Run Fix enables the target and reads the state back.' `
+                -FixScript (Get-HygApplicationEnableScript -Model ([string]$r.ToModelName))
         }
         elseif ($toApp -and -not $toApp.HasContent) {
             # ContentLocation is optional for script deployment types. This
@@ -2169,14 +2222,29 @@ function Build-HygRelationshipTree {
     }
 
     $roots = @($adj.Keys | Where-Object { -not $targets.Contains([int]$_) } | Sort-Object { $apps[[int]$_].Name })
-    # In a pure cycle every node is also a target; fall back to every edge
-    # source so the loop still renders.
-    if ($roots.Count -eq 0 -and $adj.Keys.Count -gt 0) { $roots = @($adj.Keys) }
 
-    $nodes = foreach ($r in $roots) {
-        New-Node -CIID ([int]$r) -FallbackLabel 'Unknown' -Exists $true -Depth 0 -Path (New-Object System.Collections.Generic.List[int])
+    $nodes = New-Object System.Collections.Generic.List[object]
+    $listed = New-Object 'System.Collections.Generic.HashSet[int]'
+    $collect = {
+        param($Node)
+        [void]$listed.Add([int]$Node.AppCIID)
+        foreach ($child in @($Node.Children)) { & $collect $child }
     }
-    return @($nodes)
+    foreach ($r in $roots) {
+        $node = New-Node -CIID ([int]$r) -FallbackLabel 'Unknown' -Exists $true -Depth 0 -Path (New-Object System.Collections.Generic.List[int])
+        $nodes.Add($node)
+        & $collect $node
+    }
+
+    # An application in a loop is the target of another edge, so it is never a root above, and a loop that no root leads to would be
+    # left out. Every source application that no tree lists yet starts one more tree, in name order, until all of them are listed.
+    foreach ($r in @($adj.Keys | Sort-Object { $apps[[int]$_].Name }, { [int]$_ })) {
+        if ($listed.Contains([int]$r)) { continue }
+        $node = New-Node -CIID ([int]$r) -FallbackLabel 'Unknown' -Exists $true -Depth 0 -Path (New-Object System.Collections.Generic.List[int])
+        $nodes.Add($node)
+        & $collect $node
+    }
+    return $nodes.ToArray()
 }
 
 function Get-HygRelationshipInventory {
@@ -2187,9 +2255,12 @@ function Get-HygRelationshipInventory {
         over its input.
 
     .DESCRIPTION
-        Status values: Healthy, Orphaned (target deleted), Expired Target,
+        Status values: Healthy, Orphaned (target deleted), Not Visible (the
+        target is not in the list and the account has a limited security
+        scope, so it is not known to be deleted), Expired Target,
         Disabled Source (supersedence), Disabled Target (dependency),
-        Missing Content (dependency), with the same precedence as the
+        No Content Reported (dependency; the target reports HasContent false,
+        which a script deployment type can do legitimately), with the same precedence as the
         SUP/DEP checks. Circular is a separate flag, because SUP-02 and
         DEP-02 report a loop in addition to whatever else the edge has;
         a row in a loop with nothing else wrong reads Status Circular.
@@ -2209,6 +2280,8 @@ function Get-HygRelationshipInventory {
     $rels = @($RelationshipData.Relationships)
     $sup  = @($rels | Where-Object { $_.Kind -eq 'Supersedence' })
     $dep  = @($rels | Where-Object { $_.Kind -eq 'Dependency' })
+    $scopeProperty = $RelationshipData.PSObject.Properties['ScopeLimit']
+    $scopeLimited = [bool]($scopeProperty -and $scopeProperty.Value)
 
     $circular = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($kindEdges in @($sup, $dep)) {
@@ -2249,11 +2322,12 @@ function Get-HygRelationshipInventory {
         $fromApp = $apps[[int]$r.FromAppCIID]
         $isCircular = $circular.Contains(('{0}|{1}|{2}' -f $r.Kind, $r.FromAppCIID, $r.ToAppCIID))
         $status = 'Healthy'
-        if (-not $r.ToAppExists) { $status = 'Orphaned' }
+        if (-not $r.ToAppExists -and $scopeLimited) { $status = 'Not Visible' }
+        elseif (-not $r.ToAppExists) { $status = 'Orphaned' }
         elseif ($toApp -and $toApp.IsExpired) { $status = 'Expired Target' }
         elseif ($r.Kind -eq 'Supersedence' -and $fromApp -and -not $fromApp.IsEnabled) { $status = 'Disabled Source' }
         elseif ($r.Kind -eq 'Dependency' -and $toApp -and -not $toApp.IsEnabled) { $status = 'Disabled Target' }
-        elseif ($r.Kind -eq 'Dependency' -and $toApp -and -not $toApp.HasContent) { $status = 'Missing Content' }
+        elseif ($r.Kind -eq 'Dependency' -and $toApp -and -not $toApp.HasContent) { $status = 'No Content Reported' }
         if ($isCircular -and $status -eq 'Healthy') { $status = 'Circular' }
 
         $depth = 0
@@ -2756,19 +2830,38 @@ function Invoke-HygieneScan {
     .PARAMETER Scopes
         Scope ids from Get-HygieneScanScope. Omitted or empty runs every
         check.
+
+    .PARAMETER RelationshipDataFailed
+        The read of the application relationships was tried and failed. Each
+        check that needs the relationships then gets a skipped finding.
     #>
     param(
         [Parameter(Mandatory)]$Data,
         [hashtable]$Thresholds = (Get-HygieneDefaultThresholds),
         $RelationshipData = $null,
-        [string[]]$Scopes
+        [string[]]$Scopes,
+        [switch]$RelationshipDataFailed
     )
 
     $picked = @(Resolve-HygScanScope -Scopes $Scopes)
     $checks = @(Get-HygScanPlan | Where-Object { @($_.Scopes | Where-Object { $_ -in $picked }).Count -gt 0 })
+    $findings = New-Object System.Collections.Generic.List[object]
     if (-not $RelationshipData) {
-        if (@($checks | Where-Object { $_.NeedsRelationships }).Count -gt 0) {
+        $needing = @($checks | Where-Object { $_.NeedsRelationships })
+        if ($needing.Count -gt 0) {
             Write-Log 'Relationship data not collected; SUP/DEP/REL and APP-04 checks skipped this scan.' -Level WARN
+        }
+        # The caller says that the read of the relationships failed: each check that needs them is reported as skipped, like a check
+        # whose dataset failed, so the result does not read as a clean scan.
+        if ($RelationshipDataFailed) {
+            foreach ($check in $needing) {
+                foreach ($id in @(Get-HygCheckCoverage -PlanId $check.Id)) {
+                    $findings.Add((New-HygieneFinding -CheckId $id -Severity Info -Category 'Scan' `
+                        -ObjectType 'Check' -ObjectName ("Check {0} skipped" -f $id) `
+                        -Evidence ("The read of the application relationships failed this scan, so check {0} did not run. The relationship list and trees are empty, which does not mean the applications have no relationships." -f $id) `
+                        -Recommendation 'Fix the read error (see the scan log for the query failure) and rescan.'))
+                }
+            }
         }
         $checks = @($checks | Where-Object { -not $_.NeedsRelationships })
     }
@@ -2781,7 +2874,6 @@ function Invoke-HygieneScan {
     $np = $Data.PSObject.Properties['NotCollectedDatasets']
     if ($np -and $np.Value) { foreach ($k in @($np.Value)) { [void]$notCollectedSet.Add([string]$k) } }
 
-    $findings = New-Object System.Collections.Generic.List[object]
     foreach ($check in $checks) {
         # A dataset left out of the prefetch on purpose is a scope mismatch,
         # not a site problem: no finding, but the check still must not run.
@@ -2793,10 +2885,12 @@ function Invoke-HygieneScan {
         $missing = @(@($check.Requires) | Where-Object { $failedSet.Contains($_) })
         if ($missing.Count -gt 0) {
             Write-Log ("Check {0} skipped: dataset(s) {1} unavailable" -f $check.Id, ($missing -join ', ')) -Level WARN
-            $findings.Add((New-HygieneFinding -CheckId $check.Id -Severity Info -Category 'Scan' `
-                -ObjectType 'Check' -ObjectName ("Check {0} skipped" -f $check.Id) `
-                -Evidence ("Dataset(s) {0} could not be collected this scan; running the check over incomplete input would fabricate evidence." -f ($missing -join ', ')) `
-                -Recommendation 'Fix the dataset error (see the scan log for the query failure) and rescan.'))
+            foreach ($id in @(Get-HygCheckCoverage -PlanId $check.Id)) {
+                $findings.Add((New-HygieneFinding -CheckId $id -Severity Info -Category 'Scan' `
+                    -ObjectType 'Check' -ObjectName ("Check {0} skipped" -f $id) `
+                    -Evidence ("Dataset(s) {0} could not be collected this scan; running the check over incomplete input would fabricate evidence." -f ($missing -join ', ')) `
+                    -Recommendation 'Fix the dataset error (see the scan log for the query failure) and rescan.'))
+            }
             continue
         }
         try {
@@ -3123,6 +3217,108 @@ function Write-HygFailureDetail {
 # Put. It removes only the rules that point at an application that no longer exists, refuses to write when the edited
 # document differs from the original in anything else, and writes no file of the removed data.
 
+function Get-HygScopeLimit {
+    <#
+    .SYNOPSIS
+        Null when the account that runs the tool sees every application of the site, else the reason that it may not.
+
+    .DESCRIPTION
+        An account with a limited security scope gets no error for an application outside its scope: the query returns nothing, which
+        looks the same as a deleted application. The account counts as unlimited when its administrative user, or a group it belongs to,
+        holds a role that can read applications (the Read operation on the application object type) together with the All security scope.
+        The All scope paired only with a role that cannot read applications, for example Asset Manager, does not count, and neither does
+        a list of scope names read apart from the roles. When the administrative users or the roles cannot be read, or none matches the
+        account, the reason says so and the callers do not treat a missing application as deleted.
+
+        The answer is kept for the session, for each account and each connected site, for repeated checks inside one run. A scan, a fix plan
+        and a write each ask again with -Refresh, because an answer kept from earlier may be stale.
+        A lookup that fails is never kept: the next call asks again, and the failure keeps refusing the fix until a lookup works.
+
+    .PARAMETER Refresh
+        Ask the site again and replace the kept answer.
+    #>
+    param([switch]$Refresh)
+
+    # The site is the drive of the current location when that is a site drive, else the first site drive.
+    $siteDrive = $null
+    $here = Get-Location
+    if ($here.Provider.Name -eq 'CMSite') { $siteDrive = $here.Drive }
+    if (-not $siteDrive) { $siteDrive = @(Get-PSDrive -PSProvider CMSite -ErrorAction SilentlyContinue | Select-Object -First 1)[0] }
+    $cacheKey = '{0}|{1}' -f [System.Security.Principal.WindowsIdentity]::GetCurrent().Name, $(if ($siteDrive) { '{0}|{1}' -f $siteDrive.Name, $siteDrive.Root } else { '' })
+    if (-not $script:ScopeLimitCache) { $script:ScopeLimitCache = @{} }
+    if ($Refresh) { $script:ScopeLimitCache.Remove($cacheKey) }
+    elseif ($script:ScopeLimitCache.ContainsKey($cacheKey)) { return $script:ScopeLimitCache[$cacheKey] }
+
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    $users = @()
+    try {
+        $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        [void]$names.Add([string]$identity.Name)
+        foreach ($group in @($identity.Groups)) {
+            try { [void]$names.Add([string]$group.Translate([System.Security.Principal.NTAccount]).Value) } catch { $null = $_ }
+        }
+        $users = @(Get-CMAdministrativeUser -ErrorAction Stop)
+    }
+    catch {
+        return ('The security scopes of the account could not be read ({0}).' -f $_.Exception.Message)
+    }
+    $mine = @($users | Where-Object { $names.Contains([string]$_.LogonName) })
+    $answer = $null
+    if ($mine.Count -eq 0) { $answer = 'The administrative user of the account was not found in the site, so its security scopes are not known.' }
+    else {
+        # Each permission pairs a role with a security scope (CategoryTypeID 29; a collection has another type). The All scope counts
+        # only with a role that can read applications.
+        $pairs = @($mine | ForEach-Object { @($_.Permissions) } | Where-Object { $_ -and [int]$_.CategoryTypeID -eq 29 })
+        $roleReads = @{}
+        $unlimited = $false
+        foreach ($pair in $pairs) {
+            if ([string]$pair.CategoryID -ne 'SMS00ALL') { continue }
+            $roleId = [string]$pair.RoleID
+            if (-not $roleReads.ContainsKey($roleId)) {
+                try { $roleReads[$roleId] = Test-HygRoleReadsApplication -RoleId $roleId }
+                catch { return ('The roles of the account could not be read ({0}).' -f $_.Exception.Message) }
+            }
+            if ($roleReads[$roleId]) { $unlimited = $true; break }
+        }
+        if (-not $unlimited) {
+            $scopes = @($pairs | ForEach-Object { '{0} with {1}' -f $_.CategoryName, $_.RoleName } | Sort-Object -Unique)
+            $answer = 'The account has a limited security scope, or the All scope only with roles that cannot read applications ({0}).' -f ($scopes -join ', ')
+        }
+    }
+    $script:ScopeLimitCache[$cacheKey] = $answer
+    return $answer
+}
+
+function Test-HygRoleReadsApplication {
+    <#
+    .SYNOPSIS
+        True when a security role grants the Read operation on applications.
+
+    .DESCRIPTION
+        The role lists its operations as pairs of an object type and a bit mask. The application object type is 31, and bit 0 is Read
+        (measured on a lab site: Full Administrator, Operations Administrator, Application Administrator, Application Author,
+        Application Deployment Manager, Operating System Deployment Manager and Read-only Analyst grant it; Asset Manager and others do not).
+        A role that cannot be read throws, so the caller does not guess.
+    #>
+    param([Parameter(Mandatory)][string]$RoleId)
+    $role = Get-CMSecurityRole -Id $RoleId -ErrorAction Stop
+    if (-not $role) { throw ('Role {0} was not found.' -f $RoleId) }
+    foreach ($op in @($role.Operations)) {
+        if ([int]$op.ObjectTypeID -eq 31 -and (([uint64]$op.GrantedOperations -band 1) -eq 1)) { return $true }
+    }
+    return $false
+}
+
+function Clear-HygScopeLimitCache {
+    <#
+    .SYNOPSIS
+        Forgets the kept answers of Get-HygScopeLimit.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Clears an in-memory cache; changes no system state.')]
+    param()
+    $script:ScopeLimitCache = @{}
+}
+
 function Find-HygBrokenSupersedenceRule {
     <#
     .SYNOPSIS
@@ -3201,11 +3397,20 @@ function Get-HygSupersedencePlan {
     $rows = New-Object System.Collections.Generic.List[object]
     $skipped = New-Object System.Collections.Generic.List[object]
     $apps = New-Object System.Collections.Generic.List[object]
+    $limit = $(if (@($Target).Count -gt 0) { Get-HygScopeLimit -Refresh })
+    if ($limit) {
+        foreach ($t in $Target) { $skipped.Add([pscustomobject]@{ FindingKey = [string]$t.FindingKey; Reason = ('A missing application is not proof that it was deleted: {0} Nothing was changed.' -f $limit) }) }
+        return [pscustomobject]@{ Rows = @(); Skipped = $skipped.ToArray(); Applications = @() }
+    }
+
+    # A query that fails does not prove that the application is gone: it counts as present and is reported.
     $existsCache = @{}
+    $queryFailed = @{}
     $exists = {
         param([string]$Model)
         if (-not $existsCache.ContainsKey($Model)) {
-            $existsCache[$Model] = [bool](Get-CMApplication -ModelName $Model -Fast -ErrorAction SilentlyContinue)
+            try { $existsCache[$Model] = [bool](Get-CMApplication -ModelName $Model -Fast -ErrorAction Stop) }
+            catch { $queryFailed[$Model] = [string]$_.Exception.Message; $existsCache[$Model] = $true }
         }
         $existsCache[$Model]
     }
@@ -3223,6 +3428,10 @@ function Get-HygSupersedencePlan {
         $broken = @(Find-HygBrokenSupersedenceRule -SdmPackageXml $xml -Exists $exists)
         foreach ($t in $group.Group) {
             $d = $t.FixData
+            if ($queryFailed.ContainsKey([string]$d.ReferencedApplicationModel)) {
+                $skipped.Add([pscustomobject]@{ FindingKey = [string]$t.FindingKey; Reason = ('The referenced application could not be read ({0}), so it is not treated as deleted. Nothing was changed.' -f $queryFailed[[string]$d.ReferencedApplicationModel]) })
+                continue
+            }
             $hit = @($broken | Where-Object {
                 $_.RuleId -eq [string]$d.RuleId -and $_.DeploymentTypeLogicalName -eq [string]$d.DeploymentTypeLogicalName -and $_.ReferencedApplicationModel -eq [string]$d.ReferencedApplicationModel
             }) | Select-Object -First 1
@@ -3442,10 +3651,24 @@ function Remove-HygBrokenSupersedence {
         return (& $finish $false ($refusal + ' Nothing was changed.'))
     }
 
+    # The write confirms the scope itself: an answer kept from an earlier call may be stale.
+    $limit = Get-HygScopeLimit -Refresh
+    if ($limit) {
+        $why = 'A missing application is not proof that it was deleted: {0} Nothing was changed.' -f $limit
+        Write-Log ('Supersedence repair refused: {0}' -f $why) -Level ERROR
+        foreach ($r in $rows) { $results.Add([pscustomobject]@{ Row = $r; Result = 'Skipped'; Message = $why }) }
+        return (& $finish $false $why)
+    }
+
+    # A query that fails does not prove that the application is gone: it counts as present and the reference is left as it is.
     $existsCache = @{}
+    $queryFailed = @{}
     $exists = {
         param([string]$Model)
-        if (-not $existsCache.ContainsKey($Model)) { $existsCache[$Model] = [bool](Get-CMApplication -ModelName $Model -Fast -ErrorAction SilentlyContinue) }
+        if (-not $existsCache.ContainsKey($Model)) {
+            try { $existsCache[$Model] = [bool](Get-CMApplication -ModelName $Model -Fast -ErrorAction Stop) }
+            catch { $queryFailed[$Model] = [string]$_.Exception.Message; $existsCache[$Model] = $true }
+        }
         $existsCache[$Model]
     }
 
@@ -3486,6 +3709,10 @@ function Remove-HygBrokenSupersedence {
             $live = @(Find-HygBrokenSupersedenceRule -SdmPackageXml $original -Exists $exists)
             $todo = New-Object System.Collections.Generic.List[object]
             foreach ($r in $groupRows) {
+                if ($queryFailed.ContainsKey([string]$r.ReferencedApplicationModel)) {
+                    $results.Add([pscustomobject]@{ Row = $r; Result = 'Skipped'; Message = ('The referenced application could not be read ({0}), so it is not treated as deleted. Nothing was changed.' -f $queryFailed[[string]$r.ReferencedApplicationModel]) })
+                    continue
+                }
                 $stillBroken = @($live | Where-Object { $_.RuleId -eq $r.RuleId -and $_.Removable -and $_.ReferencedApplicationModel -eq $r.ReferencedApplicationModel })
                 if ($stillBroken.Count -gt 0) { $todo.Add($r) }
                 else { $results.Add([pscustomobject]@{ Row = $r; Result = 'Skipped'; Message = 'The reference is no longer broken, so it was left as it is.' }) }
@@ -3691,6 +3918,21 @@ function Get-HygRetiredSourceScript {
     param([Parameter(Mandatory)][string]$Model, [Parameter(Mandatory)][string]$Change)
     $m = ConvertTo-HygQuotedLiteral $Model
     return "& { `$r = Get-CMApplication -ModelName '$m'; if (@(Get-CMApplicationDeployment -InputObject `$r).Count -gt 0) { throw 'The retired application has a deployment. The fix reinstates the application for a moment, so delete the deployment first (check APP-02).' }; Resume-CMApplication -InputObject `$r; try { $Change } finally { Suspend-CMApplication -InputObject (Get-CMApplication -ModelName '$m') } }"
+}
+
+function Get-HygApplicationEnableScript {
+    <#
+    .SYNOPSIS
+        The fix statement that enables a disabled application and reads the state back.
+
+    .DESCRIPTION
+        Resume-CMApplication reinstates a retired application and leaves IsEnabled as it is, so it does not enable a disabled one
+        (measured on a lab site). The statement sets IsEnabled on the application, writes it with Put, reads the application again and
+        throws when it is still disabled, so Run Fix reports the failure instead of a success.
+    #>
+    param([Parameter(Mandatory)][string]$Model)
+    $m = ConvertTo-HygQuotedLiteral $Model
+    return "& { `$m = '$m'; `$r = Get-CMApplication -ModelName `$m; if (-not `$r) { throw 'The application is not in the site.' }; if (-not [bool]`$r.IsEnabled) { `$r.IsEnabled = `$true; [void]`$r.Put() }; if (-not [bool](Get-CMApplication -ModelName `$m).IsEnabled) { throw 'The application is still disabled after the change. Enable it in the console.' } }"
 }
 
 function Get-HygRevisionCleanupScript {

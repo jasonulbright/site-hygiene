@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Report each relationship check as skipped when the relationship read fails.
+- List loops and separate chains in the relationship trees.
+- Keep a failed or unauthorized query from counting as a deleted application in SUP-01.
+- Skip the SUP-01 fix when a query fails or the scope is limited.
+- Enable a disabled application in the SUP-03 and DEP-03 fixes and check the result.
+- Rename the dependency inventory status Missing Content to No Content Reported.
+- Treat the All scope as unlimited only with a role that can read applications.
+- Add the Not Visible inventory status for references the account cannot see.
+- Report SUP-01 and DEP-01 as Info, without a fix, for accounts with a limited scope.
+
 ## [2026.12.01.0045] - 2026-12-01
 
 ## 8 changes: Run Fix keeps the window open

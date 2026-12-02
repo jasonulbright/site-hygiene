@@ -325,3 +325,58 @@ Describe 'Fixes for maintenance tasks and manufacturers' {
         $f[0].Recommendation | Should -Match 'only a person knows'
     }
 }
+Describe 'The fix of a disabled application (SUP-03 and DEP-03)' {
+    BeforeAll {
+        New-CmStub -Name 'Get-CMApplication', 'Resume-CMApplication' | Out-Null
+        # The site keeps the stored state; each read returns a new object, and Put stores the state of the object it is called on.
+        function New-StoredApp {
+            $o = [pscustomobject]@{ ModelName = 'S/Application_x'; IsEnabled = $script:stored; IsExpired = $false }
+            $o | Add-Member -MemberType ScriptMethod -Name Put -Value { $script:puts++; if ($script:putStores) { $script:stored = $this.IsEnabled } } -Force
+            $o
+        }
+        function Invoke-EnableScript {
+            param([string]$Text)
+            InModuleScope SiteHygieneCommon -Parameters @{ Text = $Text } { & ([scriptblock]::Create($Text)) }
+        }
+    }
+    AfterAll { Remove-CmStub -Name 'Get-CMApplication', 'Resume-CMApplication' }
+    BeforeEach {
+        $script:putStores = $true
+        $script:stored = $false
+        $script:puts = 0
+        $script:resumed = 0
+        Mock Get-CMApplication { New-StoredApp } -ModuleName SiteHygieneCommon
+        Mock Resume-CMApplication { $script:resumed++ } -ModuleName SiteHygieneCommon
+    }
+
+    It 'enables the application, writes it and reads the state back' {
+        { Invoke-EnableScript -Text (Get-HygApplicationEnableScript -Model 'S/Application_x') } | Should -Not -Throw
+        $script:puts | Should -Be 1
+        $script:stored | Should -BeTrue
+        $script:resumed | Should -Be 0
+    }
+
+    It 'fails, and does not report a success, when the application is still disabled after the write' {
+        $script:putStores = $false
+        { Invoke-EnableScript -Text (Get-HygApplicationEnableScript -Model 'S/Application_x') } | Should -Throw '*still disabled*'
+    }
+
+    It 'writes nothing for an application that is enabled already' {
+        $script:stored = $true
+        { Invoke-EnableScript -Text (Get-HygApplicationEnableScript -Model 'S/Application_x') } | Should -Not -Throw
+        $script:puts | Should -Be 0
+    }
+
+    It 'fails when the application is not in the site' {
+        Mock Get-CMApplication { } -ModuleName SiteHygieneCommon
+        { Invoke-EnableScript -Text (Get-HygApplicationEnableScript -Model 'S/Application_x') } | Should -Throw '*not in the site*'
+    }
+
+    It 'carries a model name with a quote as one literal' {
+        $s = Get-HygApplicationEnableScript -Model "S/App'x"
+        $errs = $null
+        [void][System.Management.Automation.Language.Parser]::ParseInput($s, [ref]$null, [ref]$errs)
+        @($errs).Count | Should -Be 0
+        $s | Should -Match "S/App''x"
+    }
+}
