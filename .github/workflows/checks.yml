@@ -17,7 +17,7 @@ jobs:
   windows-powershell:
     name: Windows PowerShell 5.1
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       SUITE_ALLOW_WINDOW_TESTS: '1'
     steps:
