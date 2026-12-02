@@ -82,6 +82,10 @@
         # Supersedence repair (SUP-01)
         'Find-HygBrokenSupersedenceRule'
         'Get-HygSupersedencePlan'
+        'Get-HygScopeLimit'
+        'Clear-HygScopeLimitCache'
+        'Test-HygRoleReadsApplication'
+        'Get-HygCheckCoverage'
         'Read-HygApplicationDocument'
         'ConvertTo-HygApplicationDocument'
         'Get-HygSerializerInfo'
@@ -95,6 +99,7 @@
         'Get-HygSupersedenceRemovalScript'
         'Get-HygDependencyRemovalScript'
         'Get-HygRevisionCleanupScript'
+        'Get-HygApplicationEnableScript'
         'Get-HygApplicationBlocker'
         'Get-HygLiveTaskSequence'
         'Test-HygRetiredSupersededChecks'
