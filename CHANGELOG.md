@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.02.0046] - 2026-12-02
+
+## 9 audit defects fixed
 
 ### Fixed
 
