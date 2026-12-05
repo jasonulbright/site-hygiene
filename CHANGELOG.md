@@ -2,7 +2,7 @@
 
 ## [2026.12.05.0047] - 2026-12-05
 
-## 8 fixes: the connection works with a site saved twice
+## 9 fixes: the connection works with a site saved twice
 
 ### Fixed
 
@@ -13,7 +13,8 @@
 - Reconnect when the site drive names another server than the provider.
 - Write the shared site file from one process at a time.
 - Report a save that could not update the shared site file.
-- Copy old site data again at the next start while a conflict is open.
+- Retry old site data after a conflict, and keep files already copied.
+- Write a warning to the log when settings are not saved completely.
 
 ## [2026.12.02.0046] - 2026-12-02
 

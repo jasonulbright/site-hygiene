@@ -106,7 +106,7 @@ function Get-ShPreferences {
 function Save-ShPreferences {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Writes the full preferences hashtable by design.')]
     param([Parameter(Mandatory)][hashtable]$Prefs)
-    $null = Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site
+    if (-not (Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site)) { try { Write-Log 'The settings were not saved completely. The next save tries again.' -Level WARN -Quiet } catch { $null = $_ } }
 }
 $global:Prefs = Get-ShPreferences
 

@@ -320,6 +320,21 @@ Describe 'Suppression keys and preferences' {
         Set-Content -LiteralPath $global:PrefsPath -Value '{broken'
         (Get-ShPreferences).AutoRefreshMinutes | Should -Be 15
     }
+
+    It 'writes a warning to the log when the settings are not saved' {
+        Mock Write-Log { }
+        $global:PrefsPath = Join-Path $TestDrive 'warn-save'
+        New-Item -ItemType Directory -Path $global:PrefsPath | Out-Null
+        Save-ShPreferences -Prefs @{ DarkMode = $true; SiteCode = 'X'; SMSProvider = '' }
+        Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $Level -eq 'WARN' }
+    }
+
+    It 'writes no warning when the settings are saved' {
+        Mock Write-Log { }
+        $global:PrefsPath = Join-Path $TestDrive 'warn-save-ok\prefs.json'
+        Save-ShPreferences -Prefs @{ DarkMode = $true; SiteCode = 'X'; SMSProvider = '' }
+        Should -Invoke Write-Log -Times 0 -Exactly
+    }
 }
 
 Describe 'Status text and log' {
