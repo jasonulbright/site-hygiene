@@ -1,6 +1,6 @@
 # Changelog
 
-## [2026.12.05.0047] - 2026-12-05
+## [2026.12.04.0047] - 2026-12-04
 
 ## 3 fixes: the connection works with a site saved twice
 
