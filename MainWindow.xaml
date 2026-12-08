@@ -467,7 +467,7 @@
                               CellStyle="{StaticResource GridCellStyle}"
                               ToolTip="The findings of the last scan, with the check, the severity and the evidence.">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header=""          Width="32"  Binding="{Binding SeverityGlyph}"/>
+                            <DataGridTextColumn Header=""          Width="32"  Binding="{Binding SeverityGlyph}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The severity of the finding, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="New"       Width="50"  Binding="{Binding Delta}"/>
                             <DataGridTextColumn Header="Check"     Width="70"  Binding="{Binding CheckId}"/>
                             <DataGridTextColumn Header="Severity"  Width="80"  Binding="{Binding Severity}"/>
@@ -508,8 +508,7 @@
                                       ToolTip="The supersedence and dependency relationships of the applications, as a list.">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header=""            Width="32"  Binding="{Binding StatusGlyph}"
-                                                        CellStyle="{StaticResource GlyphCellStyle}"
-                                                        HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                        CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                                     <DataGridTextColumn Header="Kind"        Width="100" Binding="{Binding Kind}"/>
                                     <DataGridTextColumn Header="Status"      Width="120" Binding="{Binding Status}"/>
                                     <DataGridTextColumn Header="Loop"        Width="50"  Binding="{Binding LoopFlag}"/>
@@ -597,8 +596,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Deployment" Width="2*" Binding="{Binding DeploymentName}"/>
                             <DataGridTextColumn Header="Type" Width="110" Binding="{Binding DeploymentType}"/>
                             <DataGridTextColumn Header="Collection" Width="2*" Binding="{Binding CollectionName}"/>
@@ -640,8 +638,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Content Name" Width="2*" Binding="{Binding ContentName}"/>
                             <DataGridTextColumn Header="Type" Width="120" Binding="{Binding ContentType}"/>
                             <DataGridTextColumn Header="Package ID" Width="100" Binding="{Binding PackageID}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The ID that ConfigMgr gives to the content object."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
@@ -681,8 +678,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="DP Name" Width="2*" Binding="{Binding DPName}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The name of the distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Site" Width="80" Binding="{Binding SiteCode}"/>
                             <DataGridTextColumn Header="Status" Width="120" Binding="{Binding Status}"/>
@@ -719,8 +715,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Device" Width="2*" Binding="{Binding DeviceName}"/>
                             <DataGridTextColumn Header="Health" Width="100" Binding="{Binding HealthState}"/>
                             <DataGridTextColumn Header="Active" Width="80" Binding="{Binding ActiveStatus}"/>
@@ -761,8 +756,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Device" Width="2*" Binding="{Binding DeviceName}"/>
                             <DataGridTextColumn Header="Last Active" Width="140" Binding="{Binding LastOnlineDisplay}"/>
                             <DataGridTextColumn Header="Last DDR" Width="140" Binding="{Binding LastDDRDisplay}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The time of the last discovery data record from the device."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
@@ -801,8 +795,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Name" Width="2*" Binding="{Binding Name}"/>
                             <DataGridTextColumn Header="Type" Width="110" Binding="{Binding ItemType}"/>
                             <DataGridTextColumn Header="Server" Width="2*" Binding="{Binding MachineName}"/>

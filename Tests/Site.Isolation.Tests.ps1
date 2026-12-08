@@ -236,7 +236,7 @@ Describe 'Site Hygiene source builds no site store from the script folder' {
 
     It 'sets the Site Code field read-only with the launcher tooltip when a site is active' {
         $script:scriptText.Contains('$txtSiteCode.IsReadOnly = $true') | Should -BeTrue
-        $script:scriptText.Contains('The site is chosen in the AppPackager Suite launcher. Restart this tool after you change it.') | Should -BeTrue
+        $script:scriptText.Contains('Change the site in the AppPackager Suite launcher, then restart this tool.') | Should -BeTrue
         $script:scriptText.Contains('Start-SuiteSiteWatch -Window $window -Site $script:Site') | Should -BeTrue
         $script:scriptText.IndexOf('Initialize-SuiteFooter') | Should -BeLessThan $script:scriptText.IndexOf('Start-SuiteSiteWatch')
         $script:scriptText.Contains('$newSite     = $(if ($script:Site.Active) { [string]$global:Prefs.SiteCode }') | Should -BeTrue

@@ -2286,7 +2286,7 @@ function Show-OptionsDialog {
     if ($script:Site.Active) {
         # The launcher chooses the site (Q-112f). The field shows it and does not change it.
         $txtSiteCode.IsReadOnly = $true
-        $txtSiteCode.ToolTip = 'The site is chosen in the AppPackager Suite launcher. Restart this tool after you change it.'
+        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite launcher, then restart this tool.'
     }
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
     $txtSqlServer.Text   = [string]$global:Prefs.SQLServer
