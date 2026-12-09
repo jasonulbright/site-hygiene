@@ -369,6 +369,181 @@ function Get-ContentNameMap {
 }
 
 # ---------------------------------------------------------------------------
+# Site inventory export
+# ---------------------------------------------------------------------------
+
+function Get-HygieneInventory {
+    <#
+    .SYNOPSIS
+        Returns a list of applications, packages, task sequences, and collection references.
+
+    .DESCRIPTION
+        Reads metadata from the SMS Provider. It never reads or copies content files.
+        Size values are the raw values reported by ConfigMgr; SizeField names the
+        provider property so the export does not imply a unit conversion.
+    #>
+    $applications = @(Get-CMApplication -ErrorAction Stop | ForEach-Object {
+        [pscustomobject]@{
+            CI_ID = [int]$_.CI_ID
+            CI_UniqueID = [string]$_.ModelName
+            ModelName = [string]$_.ModelName
+            LocalizedDisplayName = [string]$_.LocalizedDisplayName
+            NumberOfDeploymentTypes = [int]$_.NumberOfDeploymentTypes
+            SDMPackageXML = [string]$_.SDMPackageXML
+        }
+    })
+    $packages = @(Get-CMPackage -PackageType RegularPackage -Fast -ErrorAction Stop | ForEach-Object {
+        [pscustomobject]@{
+            PackageID = [string]$_.PackageID
+            Name = [string]$_.Name
+            PackageType = [int]$_.PackageType
+            PackageSize = $_.PackageSize
+            PkgSourcePath = [string]$_.PkgSourcePath
+        }
+    })
+    $taskSequences = @(Get-CMTaskSequence -Fast -ErrorAction Stop | ForEach-Object {
+        [pscustomobject]@{
+            PackageID = [string]$_.PackageID
+            Name = [string]$_.Name
+            PackageType = 4
+            PackageSize = $_.PackageSize
+            PkgSourcePath = [string]$_.PkgSourcePath
+        }
+    })
+    $contentInfo = @(Invoke-CMWmiQuery -Query 'SELECT ObjectID, ObjectType, SourceSize FROM SMS_ObjectContentInfo WHERE ObjectType = 0 OR ObjectType = 4 OR ObjectType = 512' -Option Fast -ErrorAction Stop)
+    $applicationAssignments = @(Invoke-CMWmiQuery -Query 'SELECT AssignedCI_UniqueID, CollectionName, TargetCollectionID FROM SMS_ApplicationAssignment' -Option Fast -ErrorAction Stop)
+    $advertisements = @(Invoke-CMWmiQuery -Query 'SELECT PackageID, CollectionID FROM SMS_Advertisement' -Option Fast -ErrorAction Stop)
+    $collections = @(Invoke-CMWmiQuery -Query 'SELECT CollectionID, Name FROM SMS_Collection' -Option Fast -ErrorAction Stop)
+    $collectionDependencies = @(Invoke-CMWmiQuery -Query 'SELECT DependentCollectionID, RelationshipType, SourceCollectionID FROM SMS_CollectionDependencies' -Option Fast -ErrorAction Stop)
+
+    $collectionNames = @{}
+    foreach ($collection in $collections) {
+        $id = [string]$collection.CollectionID
+        if ($id) { $collectionNames[$id] = [string]$collection.Name }
+    }
+
+    $contentByObject = @{}
+    foreach ($content in $contentInfo) {
+        $objectId = [string]$content.ObjectID
+        if (-not $objectId) { continue }
+        $contentByObject[('{0}|{1}' -f [int]$content.ObjectType, $objectId)] = [long]$content.SourceSize
+    }
+
+    $locationsByModel = @{}
+    if ($applications.Count -gt 0) {
+        $applicationsForParsing = @($applications | ForEach-Object {
+            [pscustomobject]@{
+                CI_ID = $_.CI_ID
+                ModelName = $_.ModelName
+                Name = $_.LocalizedDisplayName
+                NumberOfDeploymentTypes = $_.NumberOfDeploymentTypes
+                SDMPackageXML = $_.SDMPackageXML
+            }
+        })
+        $appByCiId = @{}
+        foreach ($app in $applications) { $appByCiId[[int]$app.CI_ID] = $app }
+        $parsed = ConvertTo-HygRelationships -Applications $applicationsForParsing
+        foreach ($location in @($parsed.ContentLocations)) {
+            $app = $appByCiId[[int]$location.AppCIID]
+            if (-not $app -or -not $app.ModelName -or -not $location.Location) { continue }
+            $model = [string]$app.ModelName
+            $locationsByModel[$model] = @($locationsByModel[$model]) + [string]$location.Location
+        }
+    }
+
+    $appReferences = @{}
+    foreach ($assignment in $applicationAssignments) {
+        $uniqueId = [string]$assignment.AssignedCI_UniqueID
+        if (-not $uniqueId) { continue }
+        $collectionId = [string]$assignment.TargetCollectionID
+        $collectionName = [string]$assignment.CollectionName
+        if (-not $collectionName -and $collectionId) { $collectionName = [string]$collectionNames[$collectionId] }
+        $label = 'Application deployment: {0}{1}' -f $collectionName, $(if ($collectionId) { ' [' + $collectionId + ']' } else { '' })
+        $appReferences[$uniqueId] = @($appReferences[$uniqueId]) + $label
+    }
+
+    $packageReferences = @{}
+    foreach ($advertisement in $advertisements) {
+        $packageId = [string]$advertisement.PackageID
+        if (-not $packageId) { continue }
+        $collectionId = [string]$advertisement.CollectionID
+        $collectionName = [string]$collectionNames[$collectionId]
+        $label = 'Package deployment: {0}{1}' -f $collectionName, $(if ($collectionId) { ' [' + $collectionId + ']' } else { '' })
+        $packageReferences[$packageId] = @($packageReferences[$packageId]) + $label
+    }
+
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($app in $applications) {
+        $model = [string]$app.ModelName
+        $sourcePaths = @($locationsByModel[$model] | Where-Object { $_ } | Sort-Object -Unique) -join '; '
+        $references = @($appReferences[[string]$app.CI_UniqueID] | Where-Object { $_ } | Sort-Object -Unique) -join '; '
+        $size = $null
+        $contentKey = '512|{0}' -f $model
+        if ($contentByObject.ContainsKey($contentKey)) { $size = $contentByObject[$contentKey] }
+        $rows.Add([pscustomobject][ordered]@{
+            ItemType = 'Application'
+            Name = [string]$app.LocalizedDisplayName
+            ObjectID = $model
+            Size = $size
+            SizeField = 'SMS_ObjectContentInfo.SourceSize'
+            SourcePath = $sourcePaths
+            CollectionReferences = $references
+        })
+    }
+
+    foreach ($package in @($packages) + @($taskSequences)) {
+        $type = [int]$package.PackageType
+        $itemType = if ($type -eq 4) { 'Task Sequence' } else { 'Package' }
+        $packageId = [string]$package.PackageID
+        $references = @($packageReferences[$packageId] | Where-Object { $_ } | Sort-Object -Unique) -join '; '
+        $contentKey = '{0}|{1}' -f $type, $packageId
+        $size = $null
+        $sizeField = ''
+        if ($contentByObject.ContainsKey($contentKey)) {
+            $size = $contentByObject[$contentKey]
+            $sizeField = 'SMS_ObjectContentInfo.SourceSize'
+        }
+        elseif ($null -ne $package.PackageSize) {
+            $size = [long]$package.PackageSize
+            $sizeField = if ($type -eq 4) { 'SMS_TaskSequencePackage.PackageSize' } else { 'SMS_Package.PackageSize' }
+        }
+        $rows.Add([pscustomobject][ordered]@{
+            ItemType = $itemType
+            Name = [string]$package.Name
+            ObjectID = $packageId
+            Size = $size
+            SizeField = $sizeField
+            SourcePath = [string]$package.PkgSourcePath
+            CollectionReferences = $references
+        })
+    }
+
+    foreach ($dependency in $collectionDependencies) {
+        $dependentId = [string]$dependency.DependentCollectionID
+        $sourceId = [string]$dependency.SourceCollectionID
+        $relationship = switch ([int]$dependency.RelationshipType) {
+            1 { 'Limiting' }
+            2 { 'Include' }
+            3 { 'Exclude' }
+            default { 'Type {0}' -f [int]$dependency.RelationshipType }
+        }
+        $dependentName = [string]$collectionNames[$dependentId]
+        $sourceName = [string]$collectionNames[$sourceId]
+        $rows.Add([pscustomobject][ordered]@{
+            ItemType = 'Collection Reference'
+            Name = ('{0} -> {1}' -f $dependentName, $sourceName)
+            ObjectID = $dependentId
+            Size = $null
+            SizeField = ''
+            SourcePath = ''
+            CollectionReferences = ('{0}: {1} [{2}]' -f $relationship, $sourceName, $sourceId)
+        })
+    }
+
+    return @($rows | Sort-Object ItemType, Name, ObjectID)
+}
+
+# ---------------------------------------------------------------------------
 # Distribution Point Health
 # ---------------------------------------------------------------------------
 

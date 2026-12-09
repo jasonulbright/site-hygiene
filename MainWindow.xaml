@@ -303,6 +303,7 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
                     <Button x:Name="btnScan"
@@ -413,7 +414,9 @@
                             ToolTip="Export the filtered rows of the current view to a CSV file."/>
                     <Button x:Name="btnExportHtml" Grid.Column="9" Content="Export HTML" Style="{StaticResource SquareInlineButtonStyle}"
                             ToolTip="Export the filtered rows of the current view to an HTML report."/>
-                    <Button x:Name="btnCopySummary" Grid.Column="10" Content="Copy Summary" Style="{StaticResource SquareInlineButtonStyle}"
+                    <Button x:Name="btnExportInventory" Grid.Column="10" Content="Export Inventory" Style="{StaticResource SquareInlineButtonStyle}"
+                            ToolTip="Export applications, packages, task sequences, and collection references from the SMS Provider to one CSV file."/>
+                    <Button x:Name="btnCopySummary" Grid.Column="11" Content="Copy Summary" Style="{StaticResource SquareInlineButtonStyle}"
                             Visibility="Collapsed"
                             ToolTip="Copy the live health summary to the clipboard."/>
                 </Grid>

@@ -172,6 +172,7 @@ $cboRelStatus       = $window.FindName('cboRelStatus')
 $cboStatus          = $window.FindName('cboStatus')
 $btnExportCsv       = $window.FindName('btnExportCsv')
 $btnExportHtml      = $window.FindName('btnExportHtml')
+$btnExportInventory = $window.FindName('btnExportInventory')
 $btnCopySummary     = $window.FindName('btnCopySummary')
 
 $viewFindings      = $window.FindName('viewFindings')
@@ -267,7 +268,7 @@ $script:LiveViews = @('Deployments', 'Content', 'DPs', 'Clients', 'Inactive', 'S
 $script:ActiveView = 'Findings'
 
 # Every button of the main window takes the same themed style. SuiteCommon paints them: blue with white text in the light theme, dark in the dark theme.
-$script:WorkflowButtons = @($btnScan, $btnRefreshAll, $btnPauseResume, $btnSuppress, $btnUnsuppress, $btnRunFix, $btnFixSupersedence, $btnShowBlockers, $btnExportCsv, $btnExportHtml, $btnCopySummary, $btnCancelScan)
+$script:WorkflowButtons = @($btnScan, $btnRefreshAll, $btnPauseResume, $btnSuppress, $btnUnsuppress, $btnRunFix, $btnFixSupersedence, $btnShowBlockers, $btnExportCsv, $btnExportHtml, $btnExportInventory, $btnCopySummary, $btnCancelScan)
 
 Initialize-SuiteTheme -Window $window `
     -IsDarkGetter { [bool]$global:Prefs['DarkMode'] } `
@@ -1887,6 +1888,110 @@ function Invoke-Export {
 }
 $btnExportCsv.Add_Click({ Invoke-Export -Extension 'csv' })
 $btnExportHtml.Add_Click({ Invoke-Export -Extension 'html' })
+$btnExportInventory.Add_Click({ Invoke-InventoryExport })
+
+function Invoke-InventoryExport {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes the inventory CSV selected by the user.')]
+    param()
+    if (-not $global:Prefs.SiteCode -or -not $global:Prefs.SMSProvider) {
+        Add-LogLine 'Inventory export: set the site code and SMS Provider in Options first.' -Level WARN
+        Set-StatusText 'Open Options to set the site code and SMS Provider, then export the inventory.'
+        return
+    }
+    if (Test-BgBusy -Action 'Inventory Export') { return }
+    $path = Show-ExportSaveDialog -Extension 'csv' -Name 'Inventory'
+    if (-not $path) { return }
+
+    Initialize-BgRunspace
+    Dispose-BgWork
+    $script:BgKind = 'Inventory Export'
+    $script:BgState = [hashtable]::Synchronized(@{ Step = 'Connecting...'; Done = $false; ErrorMsg = $null; ErrorDetail = $null; OutputPath = $path; RowCount = 0 })
+    $script:BgInfoIndex = 0
+    $btnExportInventory.IsEnabled = $false
+    $txtProgressTitle.Text = 'Exporting site inventory...'
+    $txtProgressStep.Text = 'Connecting...'
+    $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
+    Set-StatusText 'Exporting site inventory...'
+    Add-LogLine ('Inventory export: site={0} provider={1}' -f $global:Prefs.SiteCode, $global:Prefs.SMSProvider)
+
+    $siteCode = [string]$global:Prefs.SiteCode
+    $smsProvider = [string]$global:Prefs.SMSProvider
+    $script:BgPowerShell = [powershell]::Create()
+    $script:BgPowerShell.Runspace = $script:BgRunspace
+    [void]$script:BgPowerShell.AddScript({
+        param($SiteCode, $SMSProvider, $State)
+        $temporaryPath = $null
+        try {
+            if (-not (Test-CMConnection)) {
+                $State.Step = "Connecting to $SiteCode..."
+                $ok = Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider
+                if (-not $ok) { throw "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)." }
+            }
+
+            $State.Step = 'Reading applications, packages, task sequences and collection references...'
+            $rows = @(Get-HygieneInventory)
+            $columns = @('ItemType','Name','ObjectID','Size','SizeField','SourcePath','CollectionReferences')
+            $dataTable = New-Object System.Data.DataTable
+            foreach ($column in $columns) { [void]$dataTable.Columns.Add($column, [string]) }
+            foreach ($row in $rows) {
+                $dataRow = $dataTable.NewRow()
+                foreach ($column in $columns) { $dataRow[$column] = [string]$row.$column }
+                [void]$dataTable.Rows.Add($dataRow)
+            }
+
+            $temporaryPath = $State.OutputPath + '.' + [guid]::NewGuid().ToString('N') + '.partial'
+            $State.Step = 'Writing the CSV file...'
+            Export-HygieneTableCsv -DataTable $dataTable -OutputPath $temporaryPath
+            Move-Item -LiteralPath $temporaryPath -Destination $State.OutputPath -Force -ErrorAction Stop
+            $temporaryPath = $null
+            $State.RowCount = $rows.Count
+        }
+        catch {
+            $State.ErrorDetail = $_.Exception.ToString()
+            $State.ErrorMsg = $_.Exception.Message
+        }
+        finally {
+            if ($temporaryPath -and (Test-Path -LiteralPath $temporaryPath)) {
+                Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+            }
+            $State.Done = $true
+        }
+    }).AddArgument($siteCode).AddArgument($smsProvider).AddArgument($script:BgState)
+
+    try {
+        $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
+    }
+    catch {
+        Dispose-BgWork
+        $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+        $btnExportInventory.IsEnabled = $true
+        Add-LogLine ('Inventory export did not start: {0}' -f $_.Exception.Message) -Level ERROR
+        Set-StatusText 'Inventory export did not start - see log.'
+        return
+    }
+
+    $script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:BgTimer.Interval = [TimeSpan]::FromMilliseconds(150)
+    $script:BgTimer.Add_Tick({
+        Read-BgInformationStream
+        if (-not ($script:BgState -and $script:BgState.Done)) {
+            if ($script:BgState.Step) { $txtProgressStep.Text = [string]$script:BgState.Step }
+            return
+        }
+        Complete-BgInvoke
+        $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+        $btnExportInventory.IsEnabled = $true
+        if ($script:BgState.ErrorMsg) {
+            if ($script:BgState.ErrorDetail) { Write-Log ('Inventory export failed: {0}' -f $script:BgState.ErrorDetail) -Level ERROR -Quiet }
+            Add-LogLine ('Inventory export failed: {0}' -f $script:BgState.ErrorMsg) -Level ERROR
+            Set-StatusText 'Inventory export failed - see log.'
+            return
+        }
+        Add-LogLine ('Inventory export complete: {0} rows written to {1}' -f $script:BgState.RowCount, $script:BgState.OutputPath)
+        Set-StatusText ('Inventory export complete: {0} rows.' -f $script:BgState.RowCount)
+    })
+    $script:BgTimer.Start()
+}
 
 $btnCopySummary.Add_Click({
     if (-not $script:DeploymentCounts) { Add-LogLine 'Copy Summary: no refresh data yet.' -Level WARN; return }
