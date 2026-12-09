@@ -6,7 +6,7 @@
 BeforeAll {
     . "$PSScriptRoot\TestHelpers.ps1"
     Import-AppModule
-    $script:Stubs = New-CmStub -Name 'Get-CMDeployment', 'Get-CMApplicationDeploymentStatus', 'Get-CMSoftwareUpdateDeploymentStatus',
+    $script:Stubs = New-CmStub -Name 'Get-CMApplication', 'Get-CMPackage', 'Get-CMTaskSequence', 'Get-CMDeployment', 'Get-CMApplicationDeploymentStatus', 'Get-CMSoftwareUpdateDeploymentStatus',
     'Get-CMBaselineDeploymentStatus', 'Get-CMPackageDeploymentStatus', 'Get-CMDeploymentStatusDetails', 'Invoke-CMWmiQuery', 'Get-CMDistributionPoint'
     $script:Stubs += New-CmStub -Name 'Invoke-Sqlcmd' -Definition { [CmdletBinding()] param($ServerInstance, $Database, $Query, $QueryTimeout, [switch]$TrustServerCertificate) }
     $script:Mod = 'SiteHygieneLive'
@@ -235,6 +235,97 @@ Describe 'Content reads' {
         $rows = @([PSCustomObject]@{ DPName = 'A'; V = 1 }, [PSCustomObject]@{ DPName = 'B'; V = 2 })
         @(Get-DPDetails -DPName 'B' -StatusRows $rows).V | Should -Be @(2)
         @(Get-DPDetails -DPName 'A' -StatusRows @()).Count | Should -Be 0
+    }
+}
+
+Describe 'Get-HygieneInventory' {
+    BeforeEach {
+        $global:InventoryAppXml = @'
+<AppMgmtDigest xmlns="http://schemas.microsoft.com/SystemCenterConfigurationManager/2009/AppMgmtDigest">
+  <Application><AutoInstall>true</AutoInstall></Application>
+  <DeploymentType><Title>Install</Title><Installer><Contents><Content><Location>\\source\app</Location></Content></Contents></Installer></DeploymentType>
+</AppMgmtDigest>
+'@
+        $global:InventoryFixtures = @{
+            Applications = @([PSCustomObject]@{ CI_ID = 1; CI_UniqueID = 'ScopeId_A/Application_A'; ModelName = 'ScopeId_A/Application_A'; LocalizedDisplayName = 'App A'; NumberOfDeploymentTypes = 1; SDMPackageXML = $global:InventoryAppXml })
+            Packages = @([PSCustomObject]@{ PackageID = 'PKG00001'; Name = 'Package A'; PackageType = 0; PackageSize = 123; PkgSourcePath = '\\source\package' })
+            TaskSequences = @([PSCustomObject]@{ PackageID = 'TS000001'; Name = 'Task Sequence A'; PackageSize = 456; PkgSourcePath = '\\source\task-sequence' })
+            ContentInfo = @(
+                [PSCustomObject]@{ ObjectID = 'ScopeId_A/Application_A'; ObjectType = 512; SourceSize = 640 },
+                [PSCustomObject]@{ ObjectID = 'PKG00001'; ObjectType = 0; SourceSize = 123 })
+            ApplicationAssignments = @([PSCustomObject]@{ AssignedCI_UniqueID = 'ScopeId_A/Application_A'; CollectionName = 'App Collection'; TargetCollectionID = 'COL001' })
+            Advertisements = @(
+                [PSCustomObject]@{ PackageID = 'PKG00001'; CollectionID = 'COL002' },
+                [PSCustomObject]@{ PackageID = 'TS000001'; CollectionID = 'COL003' })
+            Collections = @(
+                [PSCustomObject]@{ CollectionID = 'COL001'; Name = 'App Collection' },
+                [PSCustomObject]@{ CollectionID = 'COL002'; Name = 'Package Collection' },
+                [PSCustomObject]@{ CollectionID = 'COL003'; Name = 'Task Sequence Collection' },
+                [PSCustomObject]@{ CollectionID = 'COL004'; Name = 'Dependent Collection' })
+            CollectionDependencies = @(
+                [PSCustomObject]@{ DependentCollectionID = 'COL004'; RelationshipType = 1; SourceCollectionID = 'COL001' },
+                [PSCustomObject]@{ DependentCollectionID = 'COL004'; RelationshipType = 2; SourceCollectionID = 'COL002' },
+                [PSCustomObject]@{ DependentCollectionID = 'COL004'; RelationshipType = 3; SourceCollectionID = 'COL003' })
+        }
+        Mock Get-CMApplication { return $global:InventoryFixtures.Applications } -ModuleName $script:Mod
+        Mock Get-CMPackage { return $global:InventoryFixtures.Packages } -ModuleName $script:Mod
+        Mock Get-CMTaskSequence { return $global:InventoryFixtures.TaskSequences } -ModuleName $script:Mod
+        Mock Invoke-CMWmiQuery {
+            if ($Query -like '*SMS_ObjectContentInfo*') { return $global:InventoryFixtures.ContentInfo }
+            if ($Query -like '*SMS_ApplicationAssignment*') { return $global:InventoryFixtures.ApplicationAssignments }
+            if ($Query -like '*SMS_Advertisement*') { return $global:InventoryFixtures.Advertisements }
+            if ($Query -like '*SMS_CollectionDependencies*') { return $global:InventoryFixtures.CollectionDependencies }
+            if ($Query -like '*SMS_Collection*') { return $global:InventoryFixtures.Collections }
+            throw "Unexpected inventory query: $Query"
+        } -ModuleName $script:Mod
+    }
+
+    It 'lists applications, packages, task sequences and collection references with provider size and source paths' {
+        $rows = @(Get-HygieneInventory)
+        $app = $rows | Where-Object { $_.ItemType -eq 'Application' }
+        $app.Name | Should -Be 'App A'
+        $app.ObjectID | Should -Be 'ScopeId_A/Application_A'
+        $app.Size | Should -Be 640
+        $app.SizeField | Should -Be 'SMS_ObjectContentInfo.SourceSize'
+        $app.SourcePath | Should -Be '\\source\app'
+        $app.CollectionReferences | Should -Be 'Application deployment: App Collection [COL001]'
+
+        $package = $rows | Where-Object { $_.ObjectID -eq 'PKG00001' }
+        $package.ItemType | Should -Be 'Package'
+        $package.Size | Should -Be 123
+        $package.SourcePath | Should -Be '\\source\package'
+        $package.CollectionReferences | Should -Be 'Package deployment: Package Collection [COL002]'
+
+        $taskSequence = $rows | Where-Object { $_.ObjectID -eq 'TS000001' }
+        $taskSequence.ItemType | Should -Be 'Task Sequence'
+        $taskSequence.Size | Should -Be 456
+        $taskSequence.SourcePath | Should -Be '\\source\task-sequence'
+        $taskSequence.CollectionReferences | Should -Be 'Package deployment: Task Sequence Collection [COL003]'
+
+        $refs = @($rows | Where-Object { $_.ItemType -eq 'Collection Reference' })
+        $refs.Count | Should -Be 3
+        $refs.CollectionReferences | Should -Contain 'Limiting: App Collection [COL001]'
+        $refs.CollectionReferences | Should -Contain 'Include: Package Collection [COL002]'
+        $refs.CollectionReferences | Should -Contain 'Exclude: Task Sequence Collection [COL003]'
+    }
+
+    It 'reads lazy application definitions through the ConfigMgr application cmdlet' {
+        Get-HygieneInventory | Out-Null
+        Should -Invoke Get-CMApplication -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter {
+            $ErrorAction -eq 'Stop'
+        }
+    }
+
+    It 'uses the application object type when reading application source size' {
+        Get-HygieneInventory | Out-Null
+        Should -Invoke Invoke-CMWmiQuery -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter {
+            $Query -like '*SMS_ObjectContentInfo*' -and $Query -match 'ObjectType = 512'
+        }
+    }
+
+    It 'fails the export data read when a provider query fails instead of returning an incomplete list' {
+        Mock Invoke-CMWmiQuery { throw 'provider read failed' } -ModuleName $script:Mod -ParameterFilter { $Query -like '*SMS_CollectionDependencies*' }
+        { Get-HygieneInventory } | Should -Throw '*provider read failed*'
     }
 }
 

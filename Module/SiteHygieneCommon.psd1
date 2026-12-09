@@ -121,6 +121,7 @@
         'Get-DeploymentDetails'
         'Get-DeploymentHealthCounts'
         'Get-ContentDistributionHealth'
+        'Get-HygieneInventory'
         'Get-ContentHealthCounts'
         'Get-ContentNameMap'
         'Get-DPHealth'

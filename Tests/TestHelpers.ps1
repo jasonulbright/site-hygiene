@@ -29,7 +29,7 @@ $script:CmStubDefinition = {
     [CmdletBinding()]
     param(
         [Parameter(ValueFromPipeline)]$InputObject,
-        $Id, $Name, $ModelName, $CollectionId, $CollectionName, $DeploymentId, $Query, $Option,
+        $Id, $Name, $ModelName, $CollectionId, $CollectionName, $DeploymentId, $Query, $Option, $PackageType,
         $MaintenanceTaskName, $SiteCode, $Enabled, $Revision, $AutoInstall, $Publisher, $RefreshType,
         $MaintenanceWindowName, $ApplicationName,
         [switch]$Fast, [switch]$Force
