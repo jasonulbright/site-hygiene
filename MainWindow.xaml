@@ -291,6 +291,10 @@
                  refresh buttons and status filter on the Live views. -->
             <Border Grid.Row="1" Padding="12,10,12,10">
                 <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
@@ -414,7 +418,7 @@
                             ToolTip="Export the filtered rows of the current view to a CSV file."/>
                     <Button x:Name="btnExportHtml" Grid.Column="9" Content="Export HTML" Style="{StaticResource SquareInlineButtonStyle}"
                             ToolTip="Export the filtered rows of the current view to an HTML report."/>
-                    <Button x:Name="btnExportInventory" Grid.Column="10" Content="Export Inventory" Style="{StaticResource SquareInlineButtonStyle}"
+                    <Button x:Name="btnExportInventory" Grid.Row="1" Grid.Column="0" Content="Export Inventory" Style="{StaticResource SquareInlineButtonStyle}"
                             ToolTip="Export applications, packages, task sequences, and collection references from the SMS Provider to one CSV file."/>
                     <Button x:Name="btnCopySummary" Grid.Column="11" Content="Copy Summary" Style="{StaticResource SquareInlineButtonStyle}"
                             Visibility="Collapsed"
