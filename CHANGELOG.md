@@ -1,5 +1,17 @@
 # Changelog
 
+## [2026.12.10.0050] - 2026-12-10
+
+## 1 CSV with every application, package, task sequence and collection reference
+
+### Added
+
+- Export the SMS Provider inventory of applications, packages, task sequences and collection references to one CSV.
+
+### Changed
+
+- Update the shared library copy to 2026.12.08.0134.
+
 ## [2026.12.07.0049] - 2026-12-07
 
 ## 0 internal references left in the lexicon copy
