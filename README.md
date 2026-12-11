@@ -86,6 +86,8 @@ Stable check IDs so findings and reports stay comparable across scans:
 | APP-07 | Warning | A retired application that still supersedes or depends on an application; the fix removes the rules |
 | APP-08 | Info | A superseded application that nothing but the supersedence of its replacement refers to; the fix removes the rule and deletes the application |
 | PKG-01 | Warning | Legacy packages with no programs, no deployments, and no task sequence references |
+| PKG-02 | Warning | Packages with programs, but no deployments, no task sequence references, and no program of another package that runs one of their programs first (with a 30-day grace window from the last content change) |
+| PKG-03 | Error | Programs whose run-another-program-first chain is broken: a missing, deleted, or disabled program, or a loop; guidance only |
 | CNT-01 | Warning | Content that failed on one or more distribution points, with the failed/targeted counts |
 | CNT-02 | Info | Content still distributing more than two days after its last update |
 | CNT-03 | Error | Deployed applications and packages with source files but no targeted distribution point |
@@ -123,6 +125,7 @@ Stable check IDs so findings and reports stay comparable across scans:
 | TSQ-04 | Error | Applications in a task sequence with source files and content on no distribution point |
 | TSQ-05 | Warning | A task sequence with a step that installs a retired or superseded application |
 | TSQ-06 | Warning | Stale reference rows: the site returns reference rows of a task sequence that it does not return |
+| TSQ-07 | Warning | Task sequences with no deployments that no other task sequence runs (with a 30-day grace window from the last change); stand-alone media is not visible to the check |
 | UPD-01 | Warning | Software update group over the documented expired-update ratio threshold; superseded presence is reported separately |
 | UPD-03 | Error/Warning/Info | ADR erroring / stale / disabled |
 | UPD-04 | Warning | Software update groups over the limit of 1000 updates in one deployment |

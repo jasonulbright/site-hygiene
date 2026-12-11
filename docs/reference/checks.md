@@ -20,6 +20,10 @@ Check SUP-01 has a repair window, **Fix Supersedence**. See [Findings](../core/f
 
 The rule behind the next checks: no active application depends on or supersedes a retired application, and no task sequence installs a retired or superseded application. SUP-04 and DEP-04 (the target is retired) and APP-07 (the retired application holds rules itself) have fixes that use the supported cmdlets `Set-CMApplicationSupersedence -RemoveSupersedence` and `Remove-CMDeploymentTypeDependency`; each fix then deletes the old revisions that its change makes. APP-08 qualifies a superseded application for deletion only when no deployment, dependency, task sequence or stale reference row refers to it; a retired superseded application is left to SUP-04, and once its rule is gone APP-01 reports it. TSQ-05 and TSQ-06 report only: a task sequence is never edited from here.
 
+PKG-02 and TSQ-07 find a package with programs and a task sequence that nothing uses. Nothing deploys the object, and no task sequence refers to it. For a package, no program of another package runs one of its programs first. Each check gives an object a grace window of 30 days from its last change. The fixes delete the object. TSQ-07 cannot see stand-alone media or prestaged media. Before you delete a task sequence, make sure that no media uses it.
+
+PKG-03 finds a program that runs another program first, when a program in that chain is missing, the site deletes it, it is disabled, or the chain is a loop. A program that the account cannot read shows as missing. PKG-03 has guidance only: you select the correct program in the console.
+
 ## Checks
 
 | ID | Category | Severity | Title |
@@ -32,6 +36,8 @@ The rule behind the next checks: no active application depends on or supersedes 
 | APP-07 | Applications | Warning | Retired application that still supersedes or depends on an application. |
 | APP-08 | Applications | Info | Superseded application that qualifies for deletion. |
 | PKG-01 | Packages | Warning | Package with no programs and no references. |
+| PKG-02 | Packages | Warning | Package with programs that nothing deploys or references. |
+| PKG-03 | Packages | Error | Program with a broken run-another-program-first chain. |
 | CNT-01 | Content | Warning | Content failed on one or more distribution points. |
 | CNT-02 | Content | Info | Content distribution in progress beyond threshold. |
 | CNT-03 | Content | Error | Deployed content on no distribution point. |
@@ -57,6 +63,7 @@ The rule behind the next checks: no active application depends on or supersedes 
 | TSQ-04 | Task Sequences | Error | Application in a task sequence with content on no distribution point. |
 | TSQ-05 | Task Sequences | Warning | Task sequence installs a retired or superseded application. |
 | TSQ-06 | Task Sequences | Warning | Stale reference rows of a task sequence that the site does not return. |
+| TSQ-07 | Task Sequences | Warning | Task sequence that nothing deploys or references. |
 | UPD-01 | Updates | Warning | Software update group with a high expired-update ratio. |
 | UPD-03 | Updates | Warning | Automatic deployment rule disabled, stale, or erroring. |
 | MNT-01 | Site | Info | Recommended maintenance tasks disabled. |

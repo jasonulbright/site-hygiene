@@ -107,9 +107,9 @@ Describe 'Get-HygieneData' {
         Mock Get-CMApplication {
             [PSCustomObject]@{ CI_ID = 7; ModelName = 'ScopeId_A/Application_1'; LocalizedDisplayName = 'App One'; IsDeployed = 1; IsExpired = 0; IsSuperseded = 0; IsSuperseding = 0; PackageID = 'PKG00001'; DateCreated = [datetime]'2026-01-01'; SDMPackageXML = $global:HygFx }
         } -ModuleName $script:Mod
-        Mock Get-CMPackage { [PSCustomObject]@{ PackageID = 'PKG00001'; Name = 'Pkg' } } -ModuleName $script:Mod
-        Mock Get-CMProgram { [PSCustomObject]@{ PackageID = 'PKG00001'; ProgramName = 'Install'; ProgramFlags = 16 } } -ModuleName $script:Mod
-        Mock Get-CMTaskSequence { [PSCustomObject]@{ PackageID = 'TS000001'; Name = 'TS One'; BootImageID = 'BOOT0001'; ProgramFlags = 4 }; [PSCustomObject]@{ PackageID = 'TS000002'; Name = 'TS Two' } } -ModuleName $script:Mod
+        Mock Get-CMPackage { [PSCustomObject]@{ PackageID = 'PKG00001'; Name = 'Pkg'; SourceDate = [datetime]'2026-01-02' }; [PSCustomObject]@{ PackageID = 'PKG00002'; Name = 'Bare' } } -ModuleName $script:Mod
+        Mock Get-CMProgram { [PSCustomObject]@{ PackageID = 'PKG00001'; ProgramName = 'Install'; ProgramFlags = 16; DependentProgram = 'PKG00002;;Prereq'; ActionInProgress = 3 }; [PSCustomObject]@{ PackageID = 'PKG00002'; ProgramName = 'Prereq'; ProgramFlags = 0 } } -ModuleName $script:Mod
+        Mock Get-CMTaskSequence { [PSCustomObject]@{ PackageID = 'TS000001'; Name = 'TS One'; BootImageID = 'BOOT0001'; ProgramFlags = 4; SourceDate = [datetime]'2026-01-03' }; [PSCustomObject]@{ PackageID = 'TS000002'; Name = 'TS Two' } } -ModuleName $script:Mod
         Mock Get-CMBoundary { [PSCustomObject]@{ DisplayName = 'B1'; Value = '10.0.0.0/24'; BoundaryType = 3; GroupCount = 2 }; [PSCustomObject]@{ DisplayName = 'B2'; Value = 'x'; BoundaryType = 0 } } -ModuleName $script:Mod
         Mock Get-CMBoundaryGroup { [PSCustomObject]@{ GroupID = 1; Name = 'BG'; SiteSystemCount = 3 }; [PSCustomObject]@{ GroupID = 2; Name = 'BG2' } } -ModuleName $script:Mod
         Mock Get-CMBootImage { [PSCustomObject]@{ PackageID = 'BOOT0001'; Name = 'Boot' } } -ModuleName $script:Mod
@@ -142,6 +142,10 @@ Describe 'Get-HygieneData' {
         $d.AppRevisions[0].Revision | Should -Be 2
         $d.Packages[0].PackageID | Should -Be 'PKG00001'
         $d.Programs[0].ProgramFlags | Should -Be 16
+        $d.Programs[0].DependentProgram | Should -Be 'PKG00002;;Prereq'
+        $d.Programs[0].ActionInProgress | Should -Be 3
+        $d.Packages[0].SourceDate | Should -Be ([datetime]'2026-01-02')
+        ($d.TaskSequences | Where-Object PackageID -eq 'TS000001').SourceDate | Should -Be ([datetime]'2026-01-03')
         $d.BootImages[0].Name | Should -Be 'Boot'
         $d.OSImages[0].Name | Should -Be 'Image'
         $d.OSUpgradePackages[0].Name | Should -Be 'Upgrade'
@@ -190,6 +194,10 @@ Describe 'Get-HygieneData' {
         $adr.LastRunTime | Should -BeNullOrEmpty
         ($d.TaskSequences | Where-Object PackageID -eq 'TS000002').BootImageID | Should -Be ''
         ($d.TaskSequences | Where-Object PackageID -eq 'TS000002').ProgramFlags | Should -Be 0
+        ($d.TaskSequences | Where-Object PackageID -eq 'TS000002').SourceDate | Should -BeNullOrEmpty
+        ($d.Programs | Where-Object PackageID -eq 'PKG00002').DependentProgram | Should -Be ''
+        ($d.Programs | Where-Object PackageID -eq 'PKG00002').ActionInProgress | Should -Be 0
+        ($d.Packages | Where-Object PackageID -eq 'PKG00002').SourceDate | Should -BeNullOrEmpty
         ($d.AppDeployments | Where-Object ApplicationName -eq 'App2').ExpirationTime | Should -BeNullOrEmpty
     }
 
@@ -306,14 +314,14 @@ Describe 'Get-HygieneData' {
 
     It 'ignores a dataset name that does not exist and an empty name' {
         $d = Get-HygieneData -Datasets 'Packages', 'NoSuchDataset', ''
-        $d.Packages.Count | Should -Be 1
+        $d.Packages.Count | Should -Be 2
         $d.FailedDatasets.Count | Should -Be 0
         $d.NotCollectedDatasets | Should -Not -Contain 'Packages'
     }
 
     It 'matches a dataset name without regard to case' {
         $d = Get-HygieneData -Datasets 'packages'
-        $d.Packages.Count | Should -Be 1
+        $d.Packages.Count | Should -Be 2
     }
 
     It 'marks the cmdlet dataset <Key> failed and still reads <Other>' -ForEach @(

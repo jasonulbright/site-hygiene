@@ -339,6 +339,293 @@ Describe 'Test-HygPackageUnused (PKG-01)' {
 }
 
 # ============================================================================
+# PKG-02, PKG-03, TSQ-07 (Q-200)
+# ============================================================================
+
+Describe 'Test-HygPackageProgramsUnused (PKG-02)' {
+    BeforeAll {
+        $script:old = (Get-Date).AddDays(-200)
+    }
+
+    It 'flags a package with programs that nothing deploys or references' {
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00P10'; Name = 'Old Tool'; SourceDate = $script:old }) `
+            -Programs @(
+                [pscustomobject]@{ PackageID = 'MCM00P10'; ProgramName = 'Install'; ProgramFlags = 0; DependentProgram = '' },
+                [pscustomobject]@{ PackageID = 'MCM00P10'; ProgramName = 'Uninstall'; ProgramFlags = 0; DependentProgram = '' })
+        $f = @(Test-HygPackageProgramsUnused -Data $data)
+        $f.Count | Should -Be 1
+        $f[0].CheckId | Should -Be 'PKG-02'
+        $f[0].ObjectId | Should -Be 'MCM00P10'
+        $f[0].Evidence | Should -Match '2 program\(s\) \(Install, Uninstall\)'
+        $f[0].FixScript | Should -Be "Remove-CMPackage -Id 'MCM00P10' -Force"
+    }
+
+    It 'leaves a package with no programs to PKG-01' {
+        $data = New-HygData -Packages @([pscustomobject]@{ PackageID = 'MCM00P11'; Name = 'Bare'; SourceDate = $script:old })
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 0
+        @(Test-HygPackageUnused -Data $data).Count | Should -Be 1
+    }
+
+    It 'skips a package that a deployment, a task sequence or a run-first program of another package uses' {
+        $data = New-HygData `
+            -Packages @(
+                [pscustomobject]@{ PackageID = 'MCM00P12'; Name = 'Deployed'; SourceDate = $script:old },
+                [pscustomobject]@{ PackageID = 'MCM00P13'; Name = 'In TS'; SourceDate = $script:old },
+                [pscustomobject]@{ PackageID = 'MCM00P14'; Name = 'Runs first'; SourceDate = $script:old },
+                [pscustomobject]@{ PackageID = 'MCM00P15'; Name = 'Main'; SourceDate = $script:old }) `
+            -Programs @(
+                [pscustomobject]@{ PackageID = 'MCM00P12'; ProgramName = 'Install'; DependentProgram = '' },
+                [pscustomobject]@{ PackageID = 'MCM00P13'; ProgramName = 'Install'; DependentProgram = '' },
+                [pscustomobject]@{ PackageID = 'MCM00P14'; ProgramName = 'Prereq'; DependentProgram = '' },
+                [pscustomobject]@{ PackageID = 'MCM00P15'; ProgramName = 'Install'; DependentProgram = 'MCM00P14;;Prereq' }) `
+            -Deployments @(New-HygDeployment -PackageID 'MCM00P12' -FeatureType 2; New-HygDeployment -PackageID 'MCM00P15' -FeatureType 2) `
+            -TaskSequences @([pscustomobject]@{ PackageID = 'MCM000TS'; Name = 'Build'; ReferencedIDs = @('MCM00P13') })
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 0
+    }
+
+    It 'does not count a run-first program of the same package as use' {
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00P16'; Name = 'Self'; SourceDate = $script:old }) `
+            -Programs @(
+                [pscustomobject]@{ PackageID = 'MCM00P16'; ProgramName = 'Prereq'; DependentProgram = '' },
+                [pscustomobject]@{ PackageID = 'MCM00P16'; ProgramName = 'Install'; DependentProgram = 'MCM00P16;;Prereq' })
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 1
+    }
+
+    It 'does not count a reference from a stale task sequence entry as use' {
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00P17'; Name = 'Stale ref'; SourceDate = $script:old }) `
+            -Programs @([pscustomobject]@{ PackageID = 'MCM00P17'; ProgramName = 'Install' }) `
+            -TaskSequences @([pscustomobject]@{ PackageID = 'MCM000T9'; Name = ''; ReferencedIDs = @('MCM00P17'); IsStale = $true })
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 1
+    }
+
+    It 'honors the PackageUnusedMinAgeDays threshold and reports a package with no date' {
+        $data = New-HygData `
+            -Packages @(
+                [pscustomobject]@{ PackageID = 'MCM00P18'; Name = 'Changed 10 days ago'; SourceDate = (Get-Date).AddDays(-10) },
+                [pscustomobject]@{ PackageID = 'MCM00P19'; Name = 'No date'; SourceDate = $null },
+                [pscustomobject]@{ PackageID = 'MCM00P20'; Name = 'No date property' }) `
+            -Programs @(
+                [pscustomobject]@{ PackageID = 'MCM00P18'; ProgramName = 'Install' },
+                [pscustomobject]@{ PackageID = 'MCM00P19'; ProgramName = 'Install' },
+                [pscustomobject]@{ PackageID = 'MCM00P20'; ProgramName = 'Install' })
+        $f = @(Test-HygPackageProgramsUnused -Data $data)
+        ($f.ObjectId | Sort-Object) -join ',' | Should -Be 'MCM00P19,MCM00P20'
+        ($f | Where-Object ObjectId -eq 'MCM00P19').Evidence | Should -Match 'no date'
+        $f7 = @(Test-HygPackageProgramsUnused -Data $data -Thresholds @{ PackageUnusedMinAgeDays = 7 })
+        @($f7 | Where-Object ObjectId -eq 'MCM00P18').Count | Should -Be 1
+    }
+
+    It 'carves out default Configuration Manager Client packages' {
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00002'; Name = 'Configuration Manager Client Piloting Package'; SourceDate = $script:old }) `
+            -Programs @([pscustomobject]@{ PackageID = 'MCM00002'; ProgramName = 'Install' })
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 0
+    }
+
+    It 'quotes a package id with a quote in the fix script' {
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = "MCM'0001"; Name = 'Odd'; SourceDate = $script:old }) `
+            -Programs @([pscustomobject]@{ PackageID = "MCM'0001"; ProgramName = 'Install' })
+        (@(Test-HygPackageProgramsUnused -Data $data))[0].FixScript | Should -Be "Remove-CMPackage -Id 'MCM''0001' -Force"
+    }
+}
+
+Describe 'Test-HygProgramRunFirstChain (PKG-03)' {
+    BeforeAll {
+        function New-HygProgram {
+            param([string]$PackageID, [string]$ProgramName, [string]$DependentProgram = '', [long]$ProgramFlags = 0, [int]$ActionInProgress = 0)
+            [pscustomobject]@{ PackageID = $PackageID; ProgramName = $ProgramName; ProgramFlags = $ProgramFlags; DependentProgram = $DependentProgram; ActionInProgress = $ActionInProgress }
+        }
+        $script:pkgs = @(
+            [pscustomobject]@{ PackageID = 'MCM00A01'; Name = 'App A' },
+            [pscustomobject]@{ PackageID = 'MCM00B01'; Name = 'App B' })
+    }
+
+    It 'reports nothing for a chain that ends at an enabled program' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00B01;;Prereq'),
+            (New-HygProgram 'MCM00B01' 'Prereq' 'MCM00B01;;Base'),
+            (New-HygProgram 'MCM00B01' 'Base'))
+        @(Test-HygProgramRunFirstChain -Data $data).Count | Should -Be 0
+    }
+
+    It 'reports a run-first program in a package that does not exist' {
+        $data = New-HygData -Packages $script:pkgs -Programs @((New-HygProgram 'MCM00A01' 'Install' 'MCM00GONE;;Prereq'))
+        $f = @(Test-HygProgramRunFirstChain -Data $data)
+        $f.Count | Should -Be 1
+        $f[0].CheckId | Should -Be 'PKG-03'
+        $f[0].Severity | Should -Be 'Error'
+        $f[0].ObjectId | Should -Be 'MCM00A01|Install'
+        $f[0].ObjectName | Should -Be 'App A / Install'
+        $f[0].Evidence | Should -Match 'package MCM00GONE does not exist, or the account cannot read it'
+        $f[0].Evidence | Should -Match "'Install' \(MCM00A01\) -> 'Prereq' \(MCM00GONE\)"
+        $f[0].FixScript | Should -Match '^# Console: '
+    }
+
+    It 'reports a run-first program that its package does not have' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00B01;;Removed'),
+            (New-HygProgram 'MCM00B01' 'Other'))
+        (@(Test-HygProgramRunFirstChain -Data $data))[0].Evidence | Should -Match "package MCM00B01 has no program 'Removed'"
+    }
+
+    It 'reads an empty package id as the same package' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' ';;Missing'),
+            (New-HygProgram 'MCM00A01' 'Prereq'))
+        (@(Test-HygProgramRunFirstChain -Data $data))[0].Evidence | Should -Match "package MCM00A01 has no program 'Missing'"
+        $ok = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' ';;Prereq'),
+            (New-HygProgram 'MCM00A01' 'Prereq'))
+        @(Test-HygProgramRunFirstChain -Data $ok).Count | Should -Be 0
+    }
+
+    It 'reports a disabled run-first program and one that the site deletes' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00B01;;Disabled'),
+            (New-HygProgram 'MCM00A01' 'Repair' 'MCM00B01;;Deleting'),
+            (New-HygProgram 'MCM00B01' 'Disabled' -ProgramFlags 0x1000),
+            (New-HygProgram 'MCM00B01' 'Deleting' -ActionInProgress 3))
+        $f = @(Test-HygProgramRunFirstChain -Data $data)
+        $f.Count | Should -Be 2
+        ($f | Where-Object ObjectId -eq 'MCM00A01|Install').Evidence | Should -Match "'Disabled' of package MCM00B01 is disabled"
+        ($f | Where-Object ObjectId -eq 'MCM00A01|Repair').Evidence | Should -Match "the site deletes program 'Deleting'"
+    }
+
+    It 'reports a break further down the chain and names the whole chain' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00B01;;Step1'),
+            (New-HygProgram 'MCM00B01' 'Step1' 'MCM00B01;;Step2'))
+        $f = @(Test-HygProgramRunFirstChain -Data $data)
+        $f.Count | Should -Be 2 -Because 'each program whose chain breaks gets its own finding'
+        ($f | Where-Object ObjectId -eq 'MCM00A01|Install').Evidence | Should -Match "'Install' \(MCM00A01\) -> 'Step1' \(MCM00B01\) -> 'Step2' \(MCM00B01\)"
+    }
+
+    It 'reports a loop, a program that runs itself first included' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00B01;;Prereq'),
+            (New-HygProgram 'MCM00B01' 'Prereq' 'MCM00A01;;Install'),
+            (New-HygProgram 'MCM00B01' 'Self' 'MCM00B01;;Self'))
+        $f = @(Test-HygProgramRunFirstChain -Data $data)
+        $f.Count | Should -Be 3
+        @($f | Where-Object { $_.Evidence -match 'a loop' }).Count | Should -Be 3
+    }
+
+    It 'matches package ids and program names without regard to case' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'mcm00b01;;prereq'),
+            (New-HygProgram 'MCM00B01' 'Prereq'))
+        @(Test-HygProgramRunFirstChain -Data $data).Count | Should -Be 0
+    }
+
+    It 'skips a program that the site deletes and a program with no run-first setting' {
+        $data = New-HygData -Packages $script:pkgs -Programs @(
+            (New-HygProgram 'MCM00A01' 'Install' 'MCM00GONE;;Prereq' -ActionInProgress 3),
+            [pscustomobject]@{ PackageID = 'MCM00A01'; ProgramName = 'Old shape' })
+        @(Test-HygProgramRunFirstChain -Data $data).Count | Should -Be 0
+    }
+
+    It 'keeps the guidance fix on one line when a name holds a line break' {
+        $data = New-HygData -Packages @([pscustomobject]@{ PackageID = 'MCM00A01'; Name = "Bad`r`nRemove-CMPackage -Id 'X' -Force" }) `
+            -Programs @((New-HygProgram 'MCM00A01' 'Install' 'MCM00GONE;;Prereq'))
+        $fix = (@(Test-HygProgramRunFirstChain -Data $data))[0].FixScript
+        $fix | Should -Not -Match "[`r`n]"
+        $fix | Should -Match '^# Console: '
+    }
+}
+
+Describe 'Test-HygTaskSequenceUnused (TSQ-07)' {
+    BeforeAll {
+        $script:old = (Get-Date).AddDays(-200)
+        function New-HygUnusedTs {
+            param([string]$PackageID, [string]$Name, [string[]]$Refs = @(), $SourceDate = $script:old, [bool]$Stale = $false)
+            [pscustomobject]@{ PackageID = $PackageID; Name = $Name; ReferencedIDs = $Refs; BootImageID = ''; ProgramFlags = 0; IsStale = $Stale; SourceDate = $SourceDate }
+        }
+    }
+
+    It 'flags a task sequence with no deployment that no other task sequence runs' {
+        $data = New-HygData -TaskSequences @((New-HygUnusedTs 'MCM000T1' 'Old build'))
+        $f = @(Test-HygTaskSequenceUnused -Data $data)
+        $f.Count | Should -Be 1
+        $f[0].CheckId | Should -Be 'TSQ-07'
+        $f[0].Category | Should -Be 'Task Sequences'
+        $f[0].ObjectType | Should -Be 'TaskSequence'
+        $f[0].FixScript | Should -Be "Remove-CMTaskSequence -TaskSequencePackageId 'MCM000T1' -Force"
+    }
+
+    It 'skips a deployed task sequence and a child that a parent runs' {
+        $data = New-HygData `
+            -TaskSequences @(
+                (New-HygUnusedTs 'MCM000T2' 'Parent' @('MCM000T3', 'MCM00PKG')),
+                (New-HygUnusedTs 'MCM000T3' 'Child')) `
+            -Deployments @(New-HygDeployment -PackageID 'MCM000T2' -FeatureType 7)
+        @(Test-HygTaskSequenceUnused -Data $data).Count | Should -Be 0
+    }
+
+    It 'reports a parent that is not deployed, and not its child' {
+        $data = New-HygData -TaskSequences @(
+            (New-HygUnusedTs 'MCM000T2' 'Parent' @('MCM000T3')),
+            (New-HygUnusedTs 'MCM000T3' 'Child'))
+        $f = @(Test-HygTaskSequenceUnused -Data $data)
+        ($f.ObjectId) -join ',' | Should -Be 'MCM000T2'
+    }
+
+    It 'does not count a reference to itself or from a stale entry as use, and never reports a stale entry' {
+        $data = New-HygData -TaskSequences @(
+            (New-HygUnusedTs 'MCM000T4' 'Self' @('MCM000T4')),
+            (New-HygUnusedTs 'MCM000T5' 'Stale child'),
+            (New-HygUnusedTs 'MCM000T6' '' @('MCM000T5') -Stale $true))
+        $f = @(Test-HygTaskSequenceUnused -Data $data)
+        ($f.ObjectId | Sort-Object) -join ',' | Should -Be 'MCM000T4,MCM000T5'
+    }
+
+    It 'honors the PackageUnusedMinAgeDays threshold and reports a task sequence with no date' {
+        $data = New-HygData -TaskSequences @(
+            (New-HygUnusedTs 'MCM000T7' 'New' -SourceDate (Get-Date).AddDays(-3)),
+            (New-HygUnusedTs 'MCM000T8' 'No date' -SourceDate $null))
+        ((@(Test-HygTaskSequenceUnused -Data $data)).ObjectId) -join ',' | Should -Be 'MCM000T8'
+        @(Test-HygTaskSequenceUnused -Data $data -Thresholds @{ PackageUnusedMinAgeDays = 1 }).Count | Should -Be 2
+    }
+}
+
+Describe 'Q-200 checks in the scan' {
+    It 'runs PKG-02 and PKG-03 in the Packages scope and TSQ-07 in the TaskSequences scope' {
+        $old = (Get-Date).AddDays(-200)
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00Q01'; Name = 'Unused'; SourceDate = $old }) `
+            -Programs @([pscustomobject]@{ PackageID = 'MCM00Q01'; ProgramName = 'Install'; ProgramFlags = 0; DependentProgram = 'MCM0GONE;;Prereq'; ActionInProgress = 0 }) `
+            -TaskSequences @([pscustomobject]@{ PackageID = 'MCM000Q1'; Name = 'Unused TS'; ReferencedIDs = @(); BootImageID = ''; ProgramFlags = 0; IsStale = $false; SourceDate = $old })
+        $pkg = @(Invoke-HygieneScan -Data $data -Scopes 'Packages')
+        @($pkg | Where-Object CheckId -eq 'PKG-02').Count | Should -Be 1
+        @($pkg | Where-Object CheckId -eq 'PKG-03').Count | Should -Be 1
+        @($pkg | Where-Object CheckId -eq 'TSQ-07').Count | Should -Be 0
+        $ts = @(Invoke-HygieneScan -Data $data -Scopes 'TaskSequences')
+        @($ts | Where-Object CheckId -eq 'TSQ-07').Count | Should -Be 1
+    }
+
+    It 'skips PKG-02 and TSQ-07 when the deployments could not be read' {
+        $old = (Get-Date).AddDays(-200)
+        $data = New-HygData `
+            -Packages @([pscustomobject]@{ PackageID = 'MCM00Q01'; Name = 'Unused'; SourceDate = $old }) `
+            -Programs @([pscustomobject]@{ PackageID = 'MCM00Q01'; ProgramName = 'Install' }) `
+            -TaskSequences @([pscustomobject]@{ PackageID = 'MCM000Q1'; Name = 'Unused TS'; ReferencedIDs = @(); SourceDate = $old }) `
+            -FailedDatasets @('Deployments')
+        $f = @(Invoke-HygieneScan -Data $data -Scopes 'Packages', 'TaskSequences')
+        foreach ($id in 'PKG-02', 'TSQ-07') {
+            @($f | Where-Object { $_.CheckId -eq $id -and $_.Category -eq 'Scan' }).Count | Should -Be 1 -Because "$id reads Deployments as evidence"
+            @($f | Where-Object { $_.CheckId -eq $id -and $_.Category -ne 'Scan' }).Count | Should -Be 0
+        }
+    }
+
+    It 'gives each new check a default grace window of 30 days' {
+        (Get-HygieneDefaultThresholds).PackageUnusedMinAgeDays | Should -Be 30
+    }
+}
+
+# ============================================================================
 # COL checks
 # ============================================================================
 
@@ -1190,7 +1477,7 @@ Describe 'Version metadata single-sourcing' {
         $header = (Select-String (Join-Path $root 'start-sitehygiene.ps1') -Pattern 'Version    : ([0-9\.]+)' | Select-Object -First 1).Matches[0].Groups[1].Value
         $header | Should -Be $manifestVersion -Because 'the script header must match the manifest'
         (Select-String (Join-Path $root 'start-sitehygiene.ps1') -Pattern '\$script:AppVersion').Count | Should -BeGreaterThan 1 -Because 'UI version strings must render from the manifest-derived variable'
-        @(Get-HygieneCheckCatalog).Count | Should -Be 62
+        @(Get-HygieneCheckCatalog).Count | Should -Be 65
         @(Get-HygieneCheckCatalog | Where-Object { $_.Id -eq 'UPD-02' }).Count | Should -Be 0 -Because 'UPD-02 was removed; its provider join was invalid'
     }
 }
