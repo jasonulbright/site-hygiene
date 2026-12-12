@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Export Inventory** is on the first toolbar row, beside the other export buttons. It was on a second row under **Scan**.
+
 ### Changed
 
 - UPD-03 shows the last error code of an automatic deployment rule as hexadecimal, with the text of the code when it is known.
