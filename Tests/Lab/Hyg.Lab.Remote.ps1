@@ -122,6 +122,9 @@ try {
     $datasets = @(Get-HygieneRequiredDataset -Scopes $scopes | Where-Object { $_ -ne 'Relationships' })
     $data = Get-HygieneData -Datasets $datasets
     Add-Result 'the scan reads every dataset' ($data.FailedDatasets.Count -eq 0) ($data.DatasetNotes -join ' | ')
+    # PKG-02 and TSQ-07 skip an object with no change date, so the new test objects need a SourceDate.
+    $dateRows = @(@($data.Packages | Where-Object { $_.PackageID -eq $pkgProg.PackageID }) + @($data.TaskSequences | Where-Object { $_.PackageID -eq $tsParent.PackageID }))
+    Add-Result 'the new package and task sequence have a change date' (($dateRows.Count -eq 2) -and (@($dateRows | Where-Object { $_.SourceDate -is [datetime] }).Count -eq 2)) (($dateRows | ForEach-Object { '{0}={1}' -f $_.PackageID, $_.SourceDate }) -join '; ')
     $th = Get-HygieneDefaultThresholds
     $th['AppUnusedMinAgeDays'] = 0
     $th['PackageUnusedMinAgeDays'] = 0

@@ -393,15 +393,15 @@ Describe 'Test-HygPackageProgramsUnused (PKG-02)' {
         @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 1
     }
 
-    It 'does not count a reference from a stale task sequence entry as use' {
+    It 'counts a reference from a stale task sequence entry as use' {
         $data = New-HygData `
             -Packages @([pscustomobject]@{ PackageID = 'MCM00P17'; Name = 'Stale ref'; SourceDate = $script:old }) `
             -Programs @([pscustomobject]@{ PackageID = 'MCM00P17'; ProgramName = 'Install' }) `
             -TaskSequences @([pscustomobject]@{ PackageID = 'MCM000T9'; Name = ''; ReferencedIDs = @('MCM00P17'); IsStale = $true })
-        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 1
+        @(Test-HygPackageProgramsUnused -Data $data).Count | Should -Be 0
     }
 
-    It 'honors the PackageUnusedMinAgeDays threshold and reports a package with no date' {
+    It 'honors the PackageUnusedMinAgeDays threshold and does not report a package with no date' {
         $data = New-HygData `
             -Packages @(
                 [pscustomobject]@{ PackageID = 'MCM00P18'; Name = 'Changed 10 days ago'; SourceDate = (Get-Date).AddDays(-10) },
@@ -412,10 +412,19 @@ Describe 'Test-HygPackageProgramsUnused (PKG-02)' {
                 [pscustomobject]@{ PackageID = 'MCM00P19'; ProgramName = 'Install' },
                 [pscustomobject]@{ PackageID = 'MCM00P20'; ProgramName = 'Install' })
         $f = @(Test-HygPackageProgramsUnused -Data $data)
-        ($f.ObjectId | Sort-Object) -join ',' | Should -Be 'MCM00P19,MCM00P20'
-        ($f | Where-Object ObjectId -eq 'MCM00P19').Evidence | Should -Match 'no date'
+        $f.Count | Should -Be 0
         $f7 = @(Test-HygPackageProgramsUnused -Data $data -Thresholds @{ PackageUnusedMinAgeDays = 7 })
-        @($f7 | Where-Object ObjectId -eq 'MCM00P18').Count | Should -Be 1
+        ($f7.ObjectId) -join ',' | Should -Be 'MCM00P18'
+    }
+
+    It 'uses the 30-day default when no thresholds are passed' {
+        $programs = @(
+            [pscustomobject]@{ PackageID = 'MCM00P21'; ProgramName = 'Install' },
+            [pscustomobject]@{ PackageID = 'MCM00P22'; ProgramName = 'Install' })
+        $young = New-HygData -Packages @([pscustomobject]@{ PackageID = 'MCM00P21'; Name = 'Ten days'; SourceDate = (Get-Date).AddDays(-10) }) -Programs $programs
+        @(Test-HygPackageProgramsUnused -Data $young).Count | Should -Be 0
+        $aged = New-HygData -Packages @([pscustomobject]@{ PackageID = 'MCM00P22'; Name = 'Forty days'; SourceDate = (Get-Date).AddDays(-40) }) -Programs $programs
+        @(Test-HygPackageProgramsUnused -Data $aged).Count | Should -Be 1
     }
 
     It 'carves out default Configuration Manager Client packages' {
@@ -573,21 +582,28 @@ Describe 'Test-HygTaskSequenceUnused (TSQ-07)' {
         ($f.ObjectId) -join ',' | Should -Be 'MCM000T2'
     }
 
-    It 'does not count a reference to itself or from a stale entry as use, and never reports a stale entry' {
+    It 'does not count a reference to itself as use, counts a reference from a stale entry as use, and never reports a stale entry' {
         $data = New-HygData -TaskSequences @(
             (New-HygUnusedTs 'MCM000T4' 'Self' @('MCM000T4')),
             (New-HygUnusedTs 'MCM000T5' 'Stale child'),
             (New-HygUnusedTs 'MCM000T6' '' @('MCM000T5') -Stale $true))
         $f = @(Test-HygTaskSequenceUnused -Data $data)
-        ($f.ObjectId | Sort-Object) -join ',' | Should -Be 'MCM000T4,MCM000T5'
+        ($f.ObjectId | Sort-Object) -join ',' | Should -Be 'MCM000T4'
     }
 
-    It 'honors the PackageUnusedMinAgeDays threshold and reports a task sequence with no date' {
+    It 'honors the PackageUnusedMinAgeDays threshold and does not report a task sequence with no date' {
         $data = New-HygData -TaskSequences @(
             (New-HygUnusedTs 'MCM000T7' 'New' -SourceDate (Get-Date).AddDays(-3)),
             (New-HygUnusedTs 'MCM000T8' 'No date' -SourceDate $null))
-        ((@(Test-HygTaskSequenceUnused -Data $data)).ObjectId) -join ',' | Should -Be 'MCM000T8'
-        @(Test-HygTaskSequenceUnused -Data $data -Thresholds @{ PackageUnusedMinAgeDays = 1 }).Count | Should -Be 2
+        @(Test-HygTaskSequenceUnused -Data $data).Count | Should -Be 0
+        ((@(Test-HygTaskSequenceUnused -Data $data -Thresholds @{ PackageUnusedMinAgeDays = 1 })).ObjectId) -join ',' | Should -Be 'MCM000T7'
+    }
+
+    It 'uses the 30-day default when no thresholds are passed' {
+        $young = New-HygData -TaskSequences @((New-HygUnusedTs 'MCM000T9' 'Ten days' -SourceDate (Get-Date).AddDays(-10)))
+        @(Test-HygTaskSequenceUnused -Data $young).Count | Should -Be 0
+        $aged = New-HygData -TaskSequences @((New-HygUnusedTs 'MCM000TA' 'Forty days' -SourceDate (Get-Date).AddDays(-40)))
+        @(Test-HygTaskSequenceUnused -Data $aged).Count | Should -Be 1
     }
 }
 

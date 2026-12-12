@@ -1152,7 +1152,9 @@ function Test-HygPackageProgramsUnused {
     foreach ($d in @($Data.Deployments)) { if ($d.PackageID) { [void]$deployed.Add([string]$d.PackageID) } }
 
     $tsRefs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    foreach ($ts in @(Get-HygLiveTaskSequence -Data $Data)) {
+    # Every task sequence row counts, also a stale one (a task sequence outside the scope of the account, or a deleted one):
+    # a task sequence that the account cannot see can still use the package.
+    foreach ($ts in @($Data.TaskSequences)) {
         foreach ($r in @($ts.ReferencedIDs)) { [void]$tsRefs.Add([string]$r) }
     }
 
@@ -1168,12 +1170,13 @@ function Test-HygPackageProgramsUnused {
         if ($deployed.Contains($id)) { continue }
         if ($tsRefs.Contains($id)) { continue }
         if ($runFirstTargets.Contains($id)) { continue }
-        $changed = $null
+        # A package with no change date, or a value that is not a date, is not reported: the grace window cannot be checked.
         $sd = $pkg.PSObject.Properties['SourceDate']
-        if ($sd -and $sd.Value) { $changed = $sd.Value }
-        if ($changed -and $changed -gt $cutoff) { continue }
+        if (-not $sd -or $sd.Value -isnot [datetime]) { continue }
+        $changed = [datetime]$sd.Value
+        if ($changed -gt $cutoff) { continue }
 
-        $when = $(if ($changed) { "The content changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge } else { 'The site gives no date for the content.' })
+        $when = "The content changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge
         New-HygieneFinding -CheckId 'PKG-02' -Severity Warning -Category 'Packages' `
             -ObjectType 'Package' -ObjectId $id -ObjectName $pkg.Name `
             -Evidence ("The package has {0} program(s) ({1}), but no deployment, no task sequence reference and no program of another package that runs one of its programs first. {2}" -f $names.Count, ($names -join ', '), $when) `
@@ -1763,7 +1766,8 @@ function Test-HygTaskSequenceUnused {
         A task sequence that changed in the grace window is left out.
 
     .DESCRIPTION
-        The references of the other task sequences come from the reference rows that the TaskSequences dataset reads.
+        The references of the other task sequences come from the reference rows that the TaskSequences dataset reads, including
+        the rows of a task sequence outside the scope of the account.
         Stand-alone media and prestaged media can use a task sequence that has no deployment; the site does not record that use.
     #>
     param(
@@ -1776,7 +1780,8 @@ function Test-HygTaskSequenceUnused {
     foreach ($d in @($Data.Deployments)) { if ($d.PackageID) { [void]$deployed.Add([string]$d.PackageID) } }
 
     $runBy = @{}
-    foreach ($ts in $live) {
+    # Every task sequence row counts, also a stale one (outside the scope of the account, or deleted).
+    foreach ($ts in @($Data.TaskSequences)) {
         foreach ($r in @($ts.ReferencedIDs)) {
             $ref = [string]$r
             if (-not $ref -or $ref -eq [string]$ts.PackageID) { continue }
@@ -1792,12 +1797,13 @@ function Test-HygTaskSequenceUnused {
         if (-not $id) { continue }
         if ($deployed.Contains($id)) { continue }
         if ($runBy.ContainsKey($id)) { continue }
-        $changed = $null
+        # A task sequence with no change date, or a value that is not a date, is not reported: the grace window cannot be checked.
         $sd = $ts.PSObject.Properties['SourceDate']
-        if ($sd -and $sd.Value) { $changed = $sd.Value }
-        if ($changed -and $changed -gt $cutoff) { continue }
+        if (-not $sd -or $sd.Value -isnot [datetime]) { continue }
+        $changed = [datetime]$sd.Value
+        if ($changed -gt $cutoff) { continue }
 
-        $when = $(if ($changed) { "It changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge } else { 'The site gives no date for the last change.' })
+        $when = "It changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge
         New-HygieneFinding -CheckId 'TSQ-07' -Severity Warning -Category 'Task Sequences' `
             -ObjectType 'TaskSequence' -ObjectId $id -ObjectName $ts.Name `
             -Evidence ("The task sequence has no deployment, and no other task sequence runs it. {0}" -f $when) `
