@@ -2,12 +2,17 @@
 
 ## [Unreleased]
 
+## [2026.12.12.0053] - 2026-12-12
+
+## 2 changes: error text in UPD-03 and the place of Export Inventory
+
 ### Fixed
 
 - **Export Inventory** is on the first toolbar row, beside the other export buttons. It was on a second row under **Scan**. In a narrow window the export buttons go onto a second line, so none is cut off.
 
 ### Changed
 
+- Update the shared library copy. It can give the text of an error code.
 - UPD-03 shows the last error code of an automatic deployment rule as hexadecimal, with the text of the code when it is known.
 
 ## [2026.12.12.0052] - 2026-12-12
