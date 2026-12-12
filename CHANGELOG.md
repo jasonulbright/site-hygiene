@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add check PKG-02: a package with programs that no deployment, task sequence or other program uses.
+- Add check PKG-03: a program whose run-another-program-first chain is broken.
+- Add check TSQ-07: a task sequence with no deployment that no other task sequence runs.
+- PKG-02 and TSQ-07 do not report an object with no change date, and a task sequence outside the account's security scope still counts as use.
+
 ## [2026.12.12.0051] - 2026-12-12
 
 ## 52 tooltips reworded or added in Site Hygiene

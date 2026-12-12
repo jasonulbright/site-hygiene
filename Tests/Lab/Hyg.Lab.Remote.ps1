@@ -8,6 +8,12 @@
 # puts that flag back in the cleanup, also when a step fails. Removes everything it created, also when a step fails. It compares every other collection,
 # package and application with a snapshot taken before the first change. Only objects named
 # ZZTEST-SH-<tag>-* change.
+#
+# Q-200: it also creates two ZZTEST- packages with programs and two ZZTEST- task sequences. The first package
+# has a program that runs a program of the second package first (a good chain) and a program whose run-first
+# program is deleted (a broken chain). The parent task sequence has a Run Task Sequence step that runs the child
+# task sequence. The scan must report PKG-02 for the first package and not the second, PKG-03 for the broken
+# chain only, and TSQ-07 for the parent and not the child. The PKG-02 and TSQ-07 fixes then run.
 param(
     [Parameter(Mandatory)][string]$ModuleRoot,
     [Parameter(Mandatory)][string]$SiteCode,
@@ -29,6 +35,10 @@ $pkgName = "${prefix}pkg"
 $appWild = "${prefix}app [1]"          # as a pattern, [1] matches the decoy below
 $appDecoy = "${prefix}app 1"
 $appCurly = "${prefix}it$([char]0x2019)s app"   # a right single quotation mark
+$pkgProgName = "${prefix}pkg programs"
+$pkgPreName = "${prefix}pkg prereq"
+$tsParentName = "${prefix}ts parent"
+$tsChildName = "${prefix}ts child"
 $ns = "root\SMS\site_$SiteCode"
 $snapshot = $null
 $mntName = $null
@@ -40,12 +50,15 @@ function Get-Snapshot {
     $c = @(Get-CimInstance -Namespace $ns -ClassName SMS_Collection -Filter 'CollectionType = 2' | Where-Object { $_.Name -notlike 'ZZTEST-*' } | ForEach-Object { '{0}|{1}' -f $_.CollectionID, $_.Name } | Sort-Object)
     $p = @(Get-CMPackage -Fast | Where-Object { $_.Name -notlike 'ZZTEST-*' } | ForEach-Object { '{0}|{1}' -f $_.PackageID, $_.Name } | Sort-Object)
     $a = @(Get-CMApplication -Fast | Where-Object { $_.LocalizedDisplayName -notlike 'ZZTEST-*' } | ForEach-Object { '{0}|{1}' -f $_.CI_ID, $_.LocalizedDisplayName } | Sort-Object)
-    [PSCustomObject]@{ Collections = $c; Packages = $p; Applications = $a }
+    $t = @(Get-CMTaskSequence -Fast | Where-Object { $_.Name -notlike 'ZZTEST-*' } | ForEach-Object { '{0}|{1}' -f $_.PackageID, $_.Name } | Sort-Object)
+    [PSCustomObject]@{ Collections = $c; Packages = $p; Applications = $a; TaskSequences = $t }
 }
 function Get-MaintenanceSnapshot {
     @(Get-CMSiteMaintenanceTask | Sort-Object TaskName | ForEach-Object { '{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $_.TaskName, $_.Enabled, ($_.DaysOfWeek), ($_.BeginTime), ($_.LatestBeginTime), ($_.DeleteOlderThanDays), ($_.DeviceName) })
 }
 function Test-AppExists { param([string]$Name) [bool](@(Get-CMApplication -Fast | Where-Object { $_.LocalizedDisplayName -ceq $Name }).Count) }
+function Test-TsExists { param([string]$Id) [bool](@(Get-CMTaskSequence -Fast | Where-Object { $_.PackageID -eq $Id }).Count) }
+function Get-ProgramRow { param([string]$PackageId, [string]$Name) @(Get-CimInstance -Namespace $ns -ClassName SMS_Program -Filter "PackageID = '$PackageId'" | Where-Object { $_.ProgramName -ceq $Name })[0] }
 function Get-FixFinding { param($Findings, [string]$Check, [string]$Name) @($Findings | Where-Object { $_.CheckId -eq $Check -and $_.ObjectName -ceq $Name })[0] }
 
 try {
@@ -57,7 +70,8 @@ try {
     $others = @(Get-CimInstance -Namespace $ns -ClassName SMS_Collection -Filter "Name LIKE 'ZZTEST-%'")
     $othersP = @(Get-CMPackage -Fast | Where-Object { $_.Name -like 'ZZTEST-*' })
     $othersA = @(Get-CMApplication -Fast | Where-Object { $_.LocalizedDisplayName -like 'ZZTEST-*' })
-    if ($others.Count + $othersP.Count + $othersA.Count -gt 0) { throw 'ZZTEST- objects already exist. Another test may be running.' }
+    $othersT = @(Get-CMTaskSequence -Fast | Where-Object { $_.Name -like 'ZZTEST-*' })
+    if ($others.Count + $othersP.Count + $othersA.Count + $othersT.Count -gt 0) { throw 'ZZTEST- objects already exist. Another test may be running.' }
     $snapshot = Get-Snapshot
 
     # --- create the test objects -----------------------------------------------------------------------
@@ -66,22 +80,74 @@ try {
     foreach ($n in $appWild, $appDecoy, $appCurly) { $null = New-CMApplication -Name $n }
     Add-Result 'create collection, package and three applications' ([bool]($coll.CollectionID -and $pkg.PackageID -and (Test-AppExists $appWild) -and (Test-AppExists $appDecoy) -and (Test-AppExists $appCurly))) "$($coll.CollectionID) $($pkg.PackageID)"
 
+    # --- Q-200: two packages with programs and run-first chains, and two task sequences ---------------------
+    $cmdLine = 'cmd.exe /c exit 0'
+    $pkgProg = New-CMPackage -Name $pkgProgName -Version '1'
+    $pkgPre = New-CMPackage -Name $pkgPreName -Version '1'
+    $progInstall = New-CMProgram -PackageId $pkgProg.PackageID -StandardProgramName 'Install' -CommandLine $cmdLine
+    $progChain = New-CMProgram -PackageId $pkgProg.PackageID -StandardProgramName 'Chain' -CommandLine $cmdLine
+    $null = New-CMProgram -PackageId $pkgPre.PackageID -StandardProgramName 'Prereq' -CommandLine $cmdLine
+    $null = New-CMProgram -PackageId $pkgPre.PackageID -StandardProgramName 'Gone' -CommandLine $cmdLine
+    # Set-CMProgram has no parameter for 'Run another program first'. The script sets DependentProgram on the
+    # provider object, as the console does: '<PackageID>;;<ProgramName>'.
+    $progInstall.DependentProgram = '{0};;Prereq' -f $pkgPre.PackageID
+    $progInstall.Put()
+    $progChain.DependentProgram = '{0};;Gone' -f $pkgPre.PackageID
+    $progChain.Put()
+    $chainHow = 'the run-first program Gone is deleted'
+    try { Remove-CMProgram -PackageId $pkgPre.PackageID -ProgramName 'Gone' -Force -ErrorAction Stop }
+    catch {
+        # The site may refuse to delete a program that another program runs first. Then the chain names a
+        # program that does not exist.
+        $chainHow = "the site refused to delete Gone ($($_.Exception.Message)), so Chain names the program Missing"
+        $progChain.DependentProgram = '{0};;Missing' -f $pkgPre.PackageID
+        $progChain.Put()
+    }
+    $rowInstall = Get-ProgramRow $pkgProg.PackageID 'Install'
+    $rowChain = Get-ProgramRow $pkgProg.PackageID 'Chain'
+    $chainOk = ([string]$rowInstall.DependentProgram -eq ('{0};;Prereq' -f $pkgPre.PackageID)) -and ([string]$rowChain.DependentProgram -like ('{0};;*' -f $pkgPre.PackageID))
+    Add-Result 'create two packages with programs, a good run-first chain and a broken one' ([bool]($pkgProg.PackageID -and $pkgPre.PackageID -and $chainOk)) "Install -> [$($rowInstall.DependentProgram)]; Chain -> [$($rowChain.DependentProgram)]; $chainHow"
+
+    $tsChild = New-CMTaskSequence -CustomTaskSequence -Name $tsChildName
+    $tsParent = New-CMTaskSequence -CustomTaskSequence -Name $tsParentName
+    $runStep = New-CMTSStepRunTaskSequence -Name 'Run the child' -RunTaskSequence (Get-CMTaskSequence -Name $tsChildName -Fast)
+    Get-CMTaskSequence -Name $tsParentName -Fast | Add-CMTaskSequenceStep -Step $runStep
+    Add-Result 'create a parent task sequence that runs a child task sequence' ([bool]($tsChild.PackageID -and $tsParent.PackageID)) "$($tsParent.PackageID) runs $($tsChild.PackageID)"
+    # TSQ-07 reads the child from the reference rows. If the rows leave the child out, TSQ-07 reports the child too.
+    $refRows = @(Invoke-CMWmiQuery -Query ("SELECT PackageID, ObjectID FROM SMS_TaskSequencePackageReference_All WHERE PackageID = '{0}'" -f $tsParent.PackageID) -Option Fast)
+    Add-Result 'the reference rows of the parent name the child task sequence' (@($refRows | Where-Object { [string]$_.ObjectID -eq $tsChild.PackageID }).Count -gt 0) (($refRows | ForEach-Object { [string]$_.ObjectID }) -join ', ')
+
     # --- scan: the checks name the test objects -----------------------------------------------------------
-    $scopes = 'Applications', 'Packages', 'Collections'
+    $scopes = 'Applications', 'Packages', 'Collections', 'TaskSequences'
     $datasets = @(Get-HygieneRequiredDataset -Scopes $scopes | Where-Object { $_ -ne 'Relationships' })
     $data = Get-HygieneData -Datasets $datasets
     Add-Result 'the scan reads every dataset' ($data.FailedDatasets.Count -eq 0) ($data.DatasetNotes -join ' | ')
+    # PKG-02 and TSQ-07 skip an object with no change date, so the new test objects need a SourceDate.
+    $dateRows = @(@($data.Packages | Where-Object { $_.PackageID -eq $pkgProg.PackageID }) + @($data.TaskSequences | Where-Object { $_.PackageID -eq $tsParent.PackageID }))
+    Add-Result 'the new package and task sequence have a change date' (($dateRows.Count -eq 2) -and (@($dateRows | Where-Object { $_.SourceDate -is [datetime] }).Count -eq 2)) (($dateRows | ForEach-Object { '{0}={1}' -f $_.PackageID, $_.SourceDate }) -join '; ')
     $th = Get-HygieneDefaultThresholds
     $th['AppUnusedMinAgeDays'] = 0
+    $th['PackageUnusedMinAgeDays'] = 0
     $findings = @(Invoke-HygieneScan -Data $data -Scopes $scopes -Thresholds $th)
     $fPkg = Get-FixFinding $findings 'PKG-01' $pkgName
     $fColl = Get-FixFinding $findings 'COL-01' $collName
     $fWild = Get-FixFinding $findings 'APP-01' $appWild
     $fDecoy = Get-FixFinding $findings 'APP-01' $appDecoy
     $fCurly = Get-FixFinding $findings 'APP-01' $appCurly
+    $fProg = Get-FixFinding $findings 'PKG-02' $pkgProgName
+    $fPre = Get-FixFinding $findings 'PKG-02' $pkgPreName
+    $fChain = Get-FixFinding $findings 'PKG-03' "$pkgProgName / Chain"
+    $fInstall = Get-FixFinding $findings 'PKG-03' "$pkgProgName / Install"
+    $fTsParent = Get-FixFinding $findings 'TSQ-07' $tsParentName
+    $fTsChild = Get-FixFinding $findings 'TSQ-07' $tsChildName
     Add-Result 'findings exist for the package, the collection and the three applications' ([bool]($fPkg -and $fColl -and $fWild -and $fDecoy -and $fCurly)) (($findings | Where-Object { $_.ObjectName -like "$prefix*" } | ForEach-Object { "$($_.CheckId) $($_.ObjectName)" }) -join '; ')
     foreach ($f in @($fPkg, $fColl, $fWild, $fDecoy, $fCurly)) { if (-not $f) { throw 'A finding for a test object is missing.' } }
     Add-Result 'the fix scripts of the test objects parse' ((@($fPkg, $fColl, $fWild, $fCurly) | Where-Object { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($_.FixScript, [ref]$null, [ref]$e); @($e).Count -gt 0 }).Count -eq 0) $fCurly.FixScript
+    Add-Result 'PKG-02 names the package with programs and not the package that another program runs first' ([bool]$fProg -and -not $fPre) (($findings | Where-Object { $_.CheckId -eq 'PKG-02' -and $_.ObjectName -like "$prefix*" } | ForEach-Object { $_.ObjectName }) -join '; ')
+    Add-Result 'PKG-03 names the broken chain and not the good chain' ([bool]$fChain -and -not $fInstall) $fChain.Evidence
+    Add-Result 'PKG-03 stays guidance only' ([bool]$fChain -and -not (Test-HygieneFixExecutable -FixScript $fChain.FixScript)) $fChain.FixScript
+    Add-Result 'TSQ-07 names the parent task sequence and not the child that it runs' ([bool]$fTsParent -and -not $fTsChild) (($findings | Where-Object { $_.CheckId -eq 'TSQ-07' -and $_.ObjectName -like "$prefix*" } | ForEach-Object { $_.ObjectName }) -join '; ')
+    Add-Result 'the PKG-02 and TSQ-07 fix scripts parse' ([bool]$fProg -and [bool]$fTsParent -and (@($fProg, $fTsParent) | Where-Object { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($_.FixScript, [ref]$null, [ref]$e); @($e).Count -gt 0 }).Count -eq 0) "$($fProg.FixScript) | $($fTsParent.FixScript)"
 
     # --- Run Fix --------------------------------------------------------------------------------------
     $wi = Invoke-HygieneFix -Finding $fPkg -WhatIf
@@ -89,6 +155,10 @@ try {
 
     $r = Invoke-HygieneFix -Finding $fPkg -Confirm:$false
     Add-Result 'fix PKG-01 removes the package' ($r.Success -and -not (Get-CMPackage -Id $pkg.PackageID -Fast)) $r.ErrorMessage
+    $r = Invoke-HygieneFix -Finding $fProg -Confirm:$false
+    Add-Result 'fix PKG-02 removes the package with programs and not the other package' ($r.Success -and -not (Get-CMPackage -Id $pkgProg.PackageID -Fast) -and [bool](Get-CMPackage -Id $pkgPre.PackageID -Fast)) $r.ErrorMessage
+    $r = Invoke-HygieneFix -Finding $fTsParent -Confirm:$false
+    Add-Result 'fix TSQ-07 removes the parent task sequence and not the child' ($r.Success -and -not (Test-TsExists $tsParent.PackageID) -and (Test-TsExists $tsChild.PackageID)) $r.ErrorMessage
     $r = Invoke-HygieneFix -Finding $fColl -Confirm:$false
     Add-Result 'fix COL-01 removes the collection' ($r.Success -and -not (Get-CMDeviceCollection -Id $coll.CollectionID)) $r.ErrorMessage
     $r = Invoke-HygieneFix -Finding $fWild -Confirm:$false
@@ -137,6 +207,12 @@ finally {
         Set-Location $env:SystemRoot
         if (-not (Test-CMConnection)) { [void](Connect-CMSite -SiteCode $SiteCode -SMSProvider $Provider) }
         Set-Location ('{0}:' -f $SiteCode)
+        for ($pass = 1; $pass -le 2; $pass++) {
+            # Two passes: the site may refuse to remove a child task sequence while the parent still runs it.
+            foreach ($t in @(Get-CMTaskSequence -Fast | Where-Object { $_.Name -like "$prefix*" })) {
+                try { Remove-CMTaskSequence -TaskSequencePackageId $t.PackageID -Force -ErrorAction Stop } catch { if ($pass -eq 2) { Add-Result "cleanup task sequence $($t.Name)" $false $_.Exception.Message } }
+            }
+        }
         foreach ($a in @(Get-CMApplication -Fast | Where-Object { $_.LocalizedDisplayName -like "$prefix*" })) {
             try { Remove-CMApplication -InputObject $a -Force -ErrorAction Stop } catch { Add-Result "cleanup application $($a.LocalizedDisplayName)" $false $_.Exception.Message }
         }
@@ -157,11 +233,12 @@ finally {
         $leftC = @(Get-CimInstance -Namespace $ns -ClassName SMS_Collection -Filter "Name LIKE '$prefix%'")
         $leftP = @(Get-CMPackage -Fast | Where-Object { $_.Name -like "$prefix*" })
         $leftA = @(Get-CMApplication -Fast | Where-Object { $_.LocalizedDisplayName -like "$prefix*" })
-        Add-Result 'no ZZTEST- object of this run remains' ($leftC.Count -eq 0 -and $leftP.Count -eq 0 -and $leftA.Count -eq 0) ''
+        $leftT = @(Get-CMTaskSequence -Fast | Where-Object { $_.Name -like "$prefix*" })
+        Add-Result 'no ZZTEST- object of this run remains' ($leftC.Count -eq 0 -and $leftP.Count -eq 0 -and $leftA.Count -eq 0 -and $leftT.Count -eq 0) ''
         if ($snapshot) {
             $after = Get-Snapshot
-            $same = ((@($snapshot.Collections) -join "`n") -ceq (@($after.Collections) -join "`n")) -and ((@($snapshot.Packages) -join "`n") -ceq (@($after.Packages) -join "`n")) -and ((@($snapshot.Applications) -join "`n") -ceq (@($after.Applications) -join "`n"))
-            Add-Result 'other collections, packages and applications are unchanged' $same ''
+            $same = ((@($snapshot.Collections) -join "`n") -ceq (@($after.Collections) -join "`n")) -and ((@($snapshot.Packages) -join "`n") -ceq (@($after.Packages) -join "`n")) -and ((@($snapshot.Applications) -join "`n") -ceq (@($after.Applications) -join "`n")) -and ((@($snapshot.TaskSequences) -join "`n") -ceq (@($after.TaskSequences) -join "`n"))
+            Add-Result 'other collections, packages, applications and task sequences are unchanged' $same ''
         }
         if ($mntBefore) {
             Add-Result 'maintenance tasks are restored exactly' ((@($mntBefore) -join "`n") -ceq (@(Get-MaintenanceSnapshot) -join "`n")) "$mntName enabled=$mntOriginal"

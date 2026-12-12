@@ -77,6 +77,8 @@ function Get-HygieneCheckCatalog {
         [pscustomobject]@{ Id = 'APP-07'; Category = 'Applications'; Severity = 'Warning'; Title = 'Retired application that still supersedes or depends on an application' }
         [pscustomobject]@{ Id = 'APP-08'; Category = 'Applications'; Severity = 'Info';    Title = 'Superseded application that qualifies for deletion' }
         [pscustomobject]@{ Id = 'PKG-01'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with no programs and no references' }
+        [pscustomobject]@{ Id = 'PKG-02'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with programs that nothing deploys or references' }
+        [pscustomobject]@{ Id = 'PKG-03'; Category = 'Packages';     Severity = 'Error';   Title = 'Program with a broken run-another-program-first chain' }
         [pscustomobject]@{ Id = 'CNT-01'; Category = 'Content';      Severity = 'Warning'; Title = 'Content failed on one or more distribution points' }
         [pscustomobject]@{ Id = 'CNT-02'; Category = 'Content';      Severity = 'Info';    Title = 'Content distribution in progress beyond threshold' }
         [pscustomobject]@{ Id = 'CNT-03'; Category = 'Content';      Severity = 'Error';   Title = 'Deployed content on no distribution point' }
@@ -102,6 +104,7 @@ function Get-HygieneCheckCatalog {
         [pscustomobject]@{ Id = 'TSQ-04'; Category = 'Task Sequences'; Severity = 'Error';   Title = 'Application in a task sequence with content on no distribution point' }
         [pscustomobject]@{ Id = 'TSQ-05'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task sequence installs a retired or superseded application' }
         [pscustomobject]@{ Id = 'TSQ-06'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Stale reference rows of a task sequence that the site does not return' }
+        [pscustomobject]@{ Id = 'TSQ-07'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task sequence that nothing deploys or references' }
         [pscustomobject]@{ Id = 'UPD-01'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software update group with a high expired-update ratio' }
         [pscustomobject]@{ Id = 'UPD-03'; Category = 'Updates';      Severity = 'Warning'; Title = 'Automatic deployment rule disabled, stale, or erroring' }
         [pscustomobject]@{ Id = 'MNT-01'; Category = 'Site';         Severity = 'Info';    Title = 'Recommended maintenance tasks disabled' }
@@ -143,6 +146,7 @@ function Get-HygieneDefaultThresholds {
     param()
     return @{
         AppUnusedMinAgeDays       = 30
+        PackageUnusedMinAgeDays   = 30
         IncrementalCeiling        = 200
         DeadlineGraceDays         = 7
         FailurePctThreshold       = 20
@@ -256,6 +260,8 @@ function Get-HygScanPlan {
         @{ Id = 'APP-05'; Scopes = @('Applications'); Requires = @('Applications','AppRevisions'); Run = { param($d) Test-HygAppOldRevisions -Data $d } }
         @{ Id = 'CNT';    Scopes = @('Content'); Requires = @('ContentStatus','Applications','Deployments'); Run = { param($d, $t) Test-HygContentDistribution -Data $d -Thresholds $t } }
         @{ Id = 'PKG-01'; Scopes = @('Packages'); Requires = @('Packages','Programs','Deployments','TaskSequences'); Run = { param($d) Test-HygPackageUnused -Data $d } }
+        @{ Id = 'PKG-02'; Scopes = @('Packages'); Requires = @('Packages','Programs','Deployments','TaskSequences'); Run = { param($d, $t) Test-HygPackageProgramsUnused -Data $d -Thresholds $t } }
+        @{ Id = 'PKG-03'; Scopes = @('Packages'); Requires = @('Packages','Programs'); Run = { param($d) Test-HygProgramRunFirstChain -Data $d } }
         @{ Id = 'COL-01'; Scopes = @('Collections'); Requires = @('Collections','Deployments','CollectionsWithSettings','CollectionDependencies'); Run = { param($d) Test-HygCollectionEmptyUnused -Data $d } }
         @{ Id = 'COL-02'; Scopes = @('Collections'); Requires = @('Collections','Deployments'); Run = { param($d) Test-HygDeploymentEmptyCollection -Data $d } }
         @{ Id = 'COL-03'; Scopes = @('Collections'); Requires = @('Collections'); Run = { param($d, $t) Test-HygIncrementalCeiling -Data $d -Thresholds $t } }
@@ -270,6 +276,7 @@ function Get-HygScanPlan {
         @{ Id = 'BND';    Scopes = @('Boundaries'); Requires = @('Boundaries','BoundaryGroups'); Run = { param($d) Test-HygBoundaryChecks -Data $d } }
         @{ Id = 'TSQ-APP'; Scopes = @('TaskSequences'); Requires = @('TaskSequences','Applications','TsAppDefinitions','ContentStatus'); Run = { param($d) Test-HygTaskSequenceApplications -Data $d } }
         @{ Id = 'TSQ';    Scopes = @('TaskSequences'); Requires = @('TaskSequences','Packages','BootImages','DriverPackages','UpdatePackages','OSImages','OSUpgradePackages','Applications'); Run = { param($d) Test-HygTaskSequenceRefs -Data $d } }
+        @{ Id = 'TSQ-07'; Scopes = @('TaskSequences'); Requires = @('TaskSequences','Deployments'); Run = { param($d, $t) Test-HygTaskSequenceUnused -Data $d -Thresholds $t } }
         @{ Id = 'UPD-01'; Scopes = @('Updates'); Requires = @('UpdateGroups'); Run = { param($d, $t) Test-HygUpdateGroupChecks -Data $d -Thresholds $t } }
         @{ Id = 'UPD-03'; Scopes = @('Updates'); Requires = @('AutoDeploymentRules'); Run = { param($d, $t) Test-HygAdrChecks -Data $d -Thresholds $t } }
         @{ Id = 'DPL-04'; Scopes = @('Deployments'); Requires = @('Deployments'); Run = { param($d) Test-HygDeploymentBroadRequired -Data $d } }
@@ -442,13 +449,25 @@ function Get-HygieneData {
             }
         } }
         Packages = @{ Label = 'packages'; Run = {
+            # SourceDate is not a lazy property: -Fast returns it. It is the date of the last content change.
             Get-CMPackage -Fast -ErrorAction Stop | ForEach-Object {
-                [pscustomobject]@{ PackageID = [string]$_.PackageID; Name = [string]$_.Name }
+                $sourceDate = $null
+                $p = $_.PSObject.Properties['SourceDate']
+                if ($p) { $sourceDate = $p.Value }
+                [pscustomobject]@{ PackageID = [string]$_.PackageID; Name = [string]$_.Name; SourceDate = $sourceDate }
             }
         } }
         Programs = @{ Label = 'programs'; Run = {
+            # DependentProgram is the run-another-program-first setting: "<PackageID>;;<ProgramName>", or empty.
+            # ActionInProgress 3 is a program that the site deletes. Neither property is lazy.
             Get-CMProgram -ErrorAction Stop | ForEach-Object {
-                [pscustomobject]@{ PackageID = [string]$_.PackageID; ProgramName = [string]$_.ProgramName; ProgramFlags = [long]$_.ProgramFlags }
+                $dependent = ''
+                $p = $_.PSObject.Properties['DependentProgram']
+                if ($p -and $null -ne $p.Value) { $dependent = [string]$p.Value }
+                $action = 0
+                $p = $_.PSObject.Properties['ActionInProgress']
+                if ($p -and $null -ne $p.Value) { $action = [int]$p.Value }
+                [pscustomobject]@{ PackageID = [string]$_.PackageID; ProgramName = [string]$_.ProgramName; ProgramFlags = [long]$_.ProgramFlags; DependentProgram = $dependent; ActionInProgress = $action }
             }
         } }
         TaskSequences = @{ Label = 'task sequences'; Run = {
@@ -477,7 +496,10 @@ function Get-HygieneData {
                 $flags = 0
                 $p = $_.PSObject.Properties['ProgramFlags']
                 if ($p -and $null -ne $p.Value) { $flags = [long]$p.Value }
-                $built.Add([pscustomobject]@{ PackageID = [string]$_.PackageID; Name = [string]$_.Name; ReferencedIDs = $refs; BootImageID = $bootImage; ProgramFlags = $flags; IsStale = $false })
+                $sourceDate = $null
+                $p = $_.PSObject.Properties['SourceDate']
+                if ($p) { $sourceDate = $p.Value }
+                $built.Add([pscustomobject]@{ PackageID = [string]$_.PackageID; Name = [string]$_.Name; ReferencedIDs = $refs; BootImageID = $bootImage; ProgramFlags = $flags; IsStale = $false; SourceDate = $sourceDate })
             }
             # The reference rows leave out a retired application. When a retired or superseded application has a task sequence
             # that names it (NumberOfDependentTS above zero) and no row shows it, the References property of each task
@@ -1081,6 +1103,159 @@ function Test-HygPackageUnused {
     }
 }
 
+function Get-HygRunFirstTarget {
+    <#
+    .SYNOPSIS
+        The package id and program name that a DependentProgram value names, or $null when it names none.
+
+    .DESCRIPTION
+        The site writes "<PackageID>;;<ProgramName>". An empty package id is a program of the same package.
+    #>
+    param(
+        [AllowEmptyString()][string]$Value,
+        [AllowEmptyString()][string]$OwnPackageId = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+    $at = $Value.IndexOf(';;')
+    if ($at -lt 0) { return [pscustomobject]@{ PackageID = $OwnPackageId; ProgramName = $Value.Trim() } }
+    $pkg = $Value.Substring(0, $at).Trim()
+    if (-not $pkg) { $pkg = $OwnPackageId }
+    return [pscustomobject]@{ PackageID = $pkg; ProgramName = $Value.Substring($at + 2).Trim() }
+}
+
+function Test-HygPackageProgramsUnused {
+    <#
+    .SYNOPSIS
+        PKG-02: packages that have programs, but no deployment, no task sequence reference, and no program of another
+        package that runs one of their programs first. A package whose content changed in the grace window is left out.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Named for the programs of the package that it tests.')]
+    param(
+        [Parameter(Mandatory)]$Data,
+        [hashtable]$Thresholds = (Get-HygieneDefaultThresholds)
+    )
+
+    $programsByPkg = @{}
+    $runFirstTargets = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($p in @($Data.Programs)) {
+        if (-not $p) { continue }
+        $pkgId = [string]$p.PackageID
+        $programsByPkg[$pkgId] = @($programsByPkg[$pkgId]) + [string]$p.ProgramName
+        $dp = $p.PSObject.Properties['DependentProgram']
+        if (-not $dp) { continue }
+        $target = Get-HygRunFirstTarget -Value ([string]$dp.Value) -OwnPackageId $pkgId
+        # A program that runs a program of its own package first does not make the package used.
+        if ($target -and $target.PackageID -and $target.PackageID -ne $pkgId) { [void]$runFirstTargets.Add($target.PackageID) }
+    }
+
+    $deployed = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($d in @($Data.Deployments)) { if ($d.PackageID) { [void]$deployed.Add([string]$d.PackageID) } }
+
+    $tsRefs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    # Every task sequence row counts, also a stale one (a task sequence outside the scope of the account, or a deleted one):
+    # a task sequence that the account cannot see can still use the package.
+    foreach ($ts in @($Data.TaskSequences)) {
+        foreach ($r in @($ts.ReferencedIDs)) { [void]$tsRefs.Add([string]$r) }
+    }
+
+    $minAge = [int]$Thresholds.PackageUnusedMinAgeDays
+    $cutoff = (Get-Date).AddDays(-$minAge)
+
+    foreach ($pkg in @($Data.Packages)) {
+        if (-not $pkg) { continue }
+        if ($pkg.Name -match '^Configuration Manager Client') { continue }
+        $id = [string]$pkg.PackageID
+        $names = @($programsByPkg[$id] | Where-Object { $_ })
+        if ($names.Count -eq 0) { continue }  # PKG-01 reports a package with no programs
+        if ($deployed.Contains($id)) { continue }
+        if ($tsRefs.Contains($id)) { continue }
+        if ($runFirstTargets.Contains($id)) { continue }
+        # A package with no change date, or a value that is not a date, is not reported: the grace window cannot be checked.
+        $sd = $pkg.PSObject.Properties['SourceDate']
+        if (-not $sd -or $sd.Value -isnot [datetime]) { continue }
+        $changed = [datetime]$sd.Value
+        if ($changed -gt $cutoff) { continue }
+
+        $when = "The content changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge
+        New-HygieneFinding -CheckId 'PKG-02' -Severity Warning -Category 'Packages' `
+            -ObjectType 'Package' -ObjectId $id -ObjectName $pkg.Name `
+            -Evidence ("The package has {0} program(s) ({1}), but no deployment, no task sequence reference and no program of another package that runs one of its programs first. {2}" -f $names.Count, ($names -join ', '), $when) `
+            -Recommendation 'Candidate for deletion. Its content uses space on the distribution points and in the content library. Make sure that no script or document uses it before you delete it.' `
+            -FixScript ("Remove-CMPackage -Id '{0}' -Force" -f (ConvertTo-HygQuotedLiteral $id))
+    }
+}
+
+function Test-HygProgramRunFirstChain {
+    <#
+    .SYNOPSIS
+        PKG-03: programs whose run-another-program-first chain is broken. A program in the chain is missing (its package
+        or the program itself), the site deletes it, it is disabled, or the chain comes back to a program in it (a loop).
+
+    .DESCRIPTION
+        One finding for each program whose chain breaks, with the chain as evidence. A program that the account cannot read
+        reads as missing. A program that the site deletes is not reported for its own chain.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    $disabledFlag = 0x1000
+    $deleteAction = 3
+    $pkgNames = @{}
+    foreach ($pkg in @($Data.Packages)) { if ($pkg) { $pkgNames[[string]$pkg.PackageID] = [string]$pkg.Name } }
+    $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($p in @($Data.Programs)) {
+        if (-not $p) { continue }
+        $byKey[("{0}|{1}" -f $p.PackageID, $p.ProgramName)] = $p
+    }
+    $label = {
+        param([string]$PackageId, [string]$ProgramName)
+        "'{0}' ({1})" -f $ProgramName, $PackageId
+    }
+    $readProp = {
+        param($Object, [string]$Name, $Default)
+        $prop = $Object.PSObject.Properties[$Name]
+        if ($prop -and $null -ne $prop.Value) { return $prop.Value }
+        return $Default
+    }
+
+    foreach ($p in @($Data.Programs)) {
+        if (-not $p) { continue }
+        $ownPkg = [string]$p.PackageID
+        $first = Get-HygRunFirstTarget -Value ([string](& $readProp $p 'DependentProgram' '')) -OwnPackageId $ownPkg
+        if (-not $first) { continue }
+        if ([int](& $readProp $p 'ActionInProgress' 0) -eq $deleteAction) { continue }
+
+        $visited = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        [void]$visited.Add(("{0}|{1}" -f $ownPkg, $p.ProgramName))
+        $path = New-Object System.Collections.Generic.List[string]
+        $path.Add((& $label $ownPkg ([string]$p.ProgramName)))
+        $reason = $null
+        $target = $first
+        while ($target) {
+            $key = "{0}|{1}" -f $target.PackageID, $target.ProgramName
+            $path.Add((& $label $target.PackageID $target.ProgramName))
+            if ($visited.Contains($key)) { $reason = 'the chain comes back to a program that is already in it (a loop)'; break }
+            [void]$visited.Add($key)
+            if (-not $byKey.ContainsKey($key)) {
+                $inPkg = $pkgNames.ContainsKey($target.PackageID) -or @($byKey.Keys | Where-Object { $_.StartsWith($target.PackageID + '|', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+                $reason = $(if ($inPkg) { "package $($target.PackageID) has no program '$($target.ProgramName)'" } else { "package $($target.PackageID) does not exist, or the account cannot read it" })
+                break
+            }
+            $next = $byKey[$key]
+            if ([int](& $readProp $next 'ActionInProgress' 0) -eq $deleteAction) { $reason = "the site deletes program '$($target.ProgramName)' of package $($target.PackageID)"; break }
+            if (([long](& $readProp $next 'ProgramFlags' 0)) -band $disabledFlag) { $reason = "program '$($target.ProgramName)' of package $($target.PackageID) is disabled"; break }
+            $target = Get-HygRunFirstTarget -Value ([string](& $readProp $next 'DependentProgram' '')) -OwnPackageId $target.PackageID
+        }
+        if (-not $reason) { continue }
+
+        $pkgName = $(if ($pkgNames.ContainsKey($ownPkg)) { $pkgNames[$ownPkg] } else { $ownPkg })
+        New-HygieneFinding -CheckId 'PKG-03' -Severity Error -Category 'Packages' `
+            -ObjectType 'Program' -ObjectId ("{0}|{1}" -f $ownPkg, $p.ProgramName) -ObjectName ("{0} / {1}" -f $pkgName, $p.ProgramName) `
+            -Evidence ("The program runs another program first, and the chain is broken: {0}. Chain: {1}. A client that runs this program cannot run the program that must run first, and the deployment fails." -f $reason, ($path -join ' -> ')) `
+            -Recommendation 'Select a program that exists and is enabled to run first, or clear the setting. Make sure that the chain has no loop.' `
+            -FixScript ("# Console: Software Library > Packages > '{0}' > Programs > '{1}' > Properties > Advanced: change or clear 'Run another program first'" -f (ConvertTo-HygQuotedLiteral $pkgName), (ConvertTo-HygQuotedLiteral ([string]$p.ProgramName)))
+    }
+}
+
 # ---------------------------------------------------------------------------
 # Checks: Collections
 # ---------------------------------------------------------------------------
@@ -1581,6 +1756,59 @@ function Test-HygTaskSequenceApplications {
             -Evidence ("Task sequence '{0}' installs this application. The application has source files, and its content is on no distribution point. The task sequence cannot find the content." -f $tsNames) `
             -Recommendation 'Distribute the content to the distribution point groups that serve the task sequence clients.' `
             -FixScript ("# Console: Software Library > '{0}' > Distribute Content - select the distribution point groups" -f $app.Name)
+    }
+}
+
+function Test-HygTaskSequenceUnused {
+    <#
+    .SYNOPSIS
+        TSQ-07: task sequences with no deployment that no other task sequence runs (Run Task Sequence step).
+        A task sequence that changed in the grace window is left out.
+
+    .DESCRIPTION
+        The references of the other task sequences come from the reference rows that the TaskSequences dataset reads, including
+        the rows of a task sequence outside the scope of the account.
+        Stand-alone media and prestaged media can use a task sequence that has no deployment; the site does not record that use.
+    #>
+    param(
+        [Parameter(Mandatory)]$Data,
+        [hashtable]$Thresholds = (Get-HygieneDefaultThresholds)
+    )
+
+    $live = @(Get-HygLiveTaskSequence -Data $Data)
+    $deployed = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($d in @($Data.Deployments)) { if ($d.PackageID) { [void]$deployed.Add([string]$d.PackageID) } }
+
+    $runBy = @{}
+    # Every task sequence row counts, also a stale one (outside the scope of the account, or deleted).
+    foreach ($ts in @($Data.TaskSequences)) {
+        foreach ($r in @($ts.ReferencedIDs)) {
+            $ref = [string]$r
+            if (-not $ref -or $ref -eq [string]$ts.PackageID) { continue }
+            $runBy[$ref] = @($runBy[$ref]) + [string]$ts.Name
+        }
+    }
+
+    $minAge = [int]$Thresholds.PackageUnusedMinAgeDays
+    $cutoff = (Get-Date).AddDays(-$minAge)
+
+    foreach ($ts in $live) {
+        $id = [string]$ts.PackageID
+        if (-not $id) { continue }
+        if ($deployed.Contains($id)) { continue }
+        if ($runBy.ContainsKey($id)) { continue }
+        # A task sequence with no change date, or a value that is not a date, is not reported: the grace window cannot be checked.
+        $sd = $ts.PSObject.Properties['SourceDate']
+        if (-not $sd -or $sd.Value -isnot [datetime]) { continue }
+        $changed = [datetime]$sd.Value
+        if ($changed -gt $cutoff) { continue }
+
+        $when = "It changed last on {0:yyyy-MM-dd}, before the {1}-day grace window." -f $changed, $minAge
+        New-HygieneFinding -CheckId 'TSQ-07' -Severity Warning -Category 'Task Sequences' `
+            -ObjectType 'TaskSequence' -ObjectId $id -ObjectName $ts.Name `
+            -Evidence ("The task sequence has no deployment, and no other task sequence runs it. {0}" -f $when) `
+            -Recommendation 'Candidate for deletion. Make sure that no stand-alone media or prestaged media uses it, and export it first if you want a copy.' `
+            -FixScript ("Remove-CMTaskSequence -TaskSequencePackageId '{0}' -Force" -f (ConvertTo-HygQuotedLiteral $id))
     }
 }
 
