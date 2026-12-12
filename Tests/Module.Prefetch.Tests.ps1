@@ -343,7 +343,7 @@ Describe 'Get-HygieneData' {
         $d = Get-HygieneData -Datasets $Key, 'Packages'
         $d.FailedDatasets | Should -Be @($Key)
         @($d.$Key).Count | Should -Be 0
-        $d.Packages.Count | Should -Be 1
+        $d.Packages.Count | Should -Be 2
         @($d.DatasetNotes | Where-Object { $_ -like '*unavailable*is not available*' }).Count | Should -Be 1
     }
 
@@ -391,7 +391,7 @@ Describe 'Get-HygieneData' {
     It 'logs each loaded dataset and each failure' {
         $global:HygFail = @('SMS_Driver')
         $null = Get-HygieneData -Datasets 'Packages', 'Drivers'
-        Should -Invoke Write-Log -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter { $Message -like 'Loaded 1 packages in *' }
+        Should -Invoke Write-Log -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter { $Message -like 'Loaded 2 packages in *' }
         Should -Invoke Write-Log -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter { $Level -eq 'WARN' -and $Message -like 'drivers unavailable*' }
     }
 }
