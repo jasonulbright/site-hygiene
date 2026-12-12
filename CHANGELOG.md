@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.12.0052] - 2026-12-12
+
+## 3 checks added: PKG-02, PKG-03 and TSQ-07
 
 ### Added
 
