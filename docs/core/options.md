@@ -38,7 +38,7 @@ Select **Options** in the sidebar. The dialog opens on the **Connection** page. 
 The AppPackager Suite launcher chooses the site. Site Hygiene keeps its data for each site in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\site-hygiene`, for example `sites\AB1\tools\site-hygiene` and `sites\CD2\tools\site-hygiene`. The folder holds the last scan, the suppressions, the metrics history, the reports and the values of **Site Code**, **SMS Provider FQDN** and **SQL Server (Optional)**. The theme and the window place are not site data and stay beside the script.
 
 1. Choose the site in the launcher.
-2. Start Site Hygiene. The **Site Code** field shows the site and is read-only. Its tooltip is `The site is chosen in the AppPackager Suite launcher. Restart this tool after you change it.`
+2. Start Site Hygiene. The **Site Code** field shows the site and is read-only. Its tooltip is `Change the site in the AppPackager Suite launcher, then restart this tool.`
 3. When you change the site in the launcher while Site Hygiene is open, the window keeps its site. The footer shows `The launcher now uses site CD2. This window keeps site AB1 until you restart it.` Restart the tool to use the new site.
 
 ![The Connection page when the launcher chose the site](../images/options-connection-site.png)

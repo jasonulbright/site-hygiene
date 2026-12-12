@@ -234,7 +234,7 @@
                         <Button x:Name="btnViewFindings" Content="Findings" Style="{StaticResource ViewButtonStyle}"
                                 ToolTip="Show each finding from the last scan, filtered by category and severity."/>
                         <Button x:Name="btnViewRelationships" Content="Relationships" Style="{StaticResource ViewButtonStyle}"
-                                ToolTip="Show each supersedence and dependency relationship from the last scan, as a list and as trees."/>
+                                ToolTip="Show each supersedence and dependency relationship as a list and as trees."/>
                         <Button x:Name="btnViewSummary"  Content="Summary"  Style="{StaticResource ViewButtonStyle}"
                                 ToolTip="Show the finding count of each check from the last scan."/>
 
@@ -246,9 +246,9 @@
                         <Button x:Name="btnViewDPs" Content="Distribution Points" Style="{StaticResource ViewButtonStyle}"
                                 ToolTip="Show each distribution point with its site, status and pull distribution point setting."/>
                         <Button x:Name="btnViewClients" Content="Client Health" Style="{StaticResource ViewButtonStyle}"
-                                ToolTip="Show the client health state and the last activity of each device. This view reads the site database."/>
+                                ToolTip="Show the client health and the last activity of each device from the site database."/>
                         <Button x:Name="btnViewInactive" Content="Inactive Devices" Style="{StaticResource ViewButtonStyle}"
-                                ToolTip="Show the devices that exceed the inactivity threshold. This view reads the site database."/>
+                                ToolTip="Show the devices that exceed the inactivity threshold, read from the site database."/>
                         <Button x:Name="btnViewSite" Content="Site Health" Style="{StaticResource ViewButtonStyle}"
                                 ToolTip="Show the status of the site components and the site system roles."/>
                         <Button x:Name="btnViewTrends" Content="Trends" Style="{StaticResource ViewButtonStyle}"
@@ -257,7 +257,7 @@
                         <Button x:Name="btnOptions" Content="Options"
                                 Style="{StaticResource OptionsButtonStyle}"
                                 Margin="8,20,8,3"
-                                ToolTip="Set the site code, the SMS Provider, the SQL Server, the scan areas, the refresh and the alerts."/>
+                                ToolTip="Open the settings of the connection, the scan, the live views and the alerts."/>
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
@@ -448,9 +448,9 @@
                             <Button x:Name="btnRunFix" Content="Run Fix" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="110" IsEnabled="False"
                                     ToolTip="Run the fix script of the selected finding after you confirm."/>
                             <Button x:Name="btnFixSupersedence" Content="Fix Supersedence" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="140" IsEnabled="False"
-                                    ToolTip="Show the broken supersedence references of the selected findings, then remove them after you confirm. Nothing is saved to a file."/>
+                                    ToolTip="Show the broken supersedence references of the selected findings and offer to remove them."/>
                             <Button x:Name="btnShowBlockers" Content="Show Blockers" Style="{StaticResource SquareInlineButtonStyle}" MinWidth="130" IsEnabled="False"
-                                    ToolTip="Show what blocks the delete of the selected application: every deployment, task sequence, dependency, supersedence rule and stale reference that refers to it."/>
+                                    ToolTip="Show what blocks the deletion of the selected application."/>
                             <CheckBox x:Name="chkShowSuppressed" Content="Show Suppressed" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"
                                       Controls:ControlsHelper.ContentCharacterCasing="Normal"
                                       ToolTip="Include the suppressed findings in the list."/>
@@ -464,9 +464,10 @@
                               SelectionMode="Extended"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The findings of the last scan, with the check, the severity and the evidence.">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header=""          Width="32"  Binding="{Binding SeverityGlyph}"/>
+                            <DataGridTextColumn Header=""          Width="32"  Binding="{Binding SeverityGlyph}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The severity of the finding, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="New"       Width="50"  Binding="{Binding Delta}"/>
                             <DataGridTextColumn Header="Check"     Width="70"  Binding="{Binding CheckId}"/>
                             <DataGridTextColumn Header="Severity"  Width="80"  Binding="{Binding Severity}"/>
@@ -482,7 +483,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtFindingDetail" Grid.Row="3" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a finding to see its evidence, recommendation, and the fix script it would take."/>
+                             Text="Select a finding to see its evidence, recommendation, and the fix script it would take."
+                             ToolTip="The evidence, the recommendation and the fix script of the selected finding."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -502,11 +504,11 @@
                                       SelectionMode="Single"
                                       Style="{StaticResource ViewDataGrid}"
                                       ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                                      CellStyle="{StaticResource GridCellStyle}">
+                                      CellStyle="{StaticResource GridCellStyle}"
+                                      ToolTip="The supersedence and dependency relationships of the applications, as a list.">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header=""            Width="32"  Binding="{Binding StatusGlyph}"
-                                                        CellStyle="{StaticResource GlyphCellStyle}"
-                                                        HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                        CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                                     <DataGridTextColumn Header="Kind"        Width="100" Binding="{Binding Kind}"/>
                                     <DataGridTextColumn Header="Status"      Width="120" Binding="{Binding Status}"/>
                                     <DataGridTextColumn Header="Loop"        Width="50"  Binding="{Binding LoopFlag}"/>
@@ -525,7 +527,8 @@
                                       FontSize="12"
                                       BorderThickness="0"
                                       Background="{DynamicResource MahApps.Brushes.ThemeBackground}"
-                                      Foreground="{DynamicResource MahApps.Brushes.ThemeForeground}"/>
+                                      Foreground="{DynamicResource MahApps.Brushes.ThemeForeground}"
+                                      ToolTip="The supersedence and dependency relationships of the applications, as a tree."/>
                         </TabItem>
                     </TabControl>
 
@@ -534,7 +537,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtRelationshipDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Run a scan, then select a row or a tree node to see the application's relationship standing."/>
+                             Text="Run a scan, then select a row or a tree node to see the application's relationship standing."
+                             ToolTip="The details of the selected relationship row or tree node."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -552,7 +556,8 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The number of findings of each check from the last scan.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Check"     Width="80"  Binding="{Binding CheckId}"/>
                             <DataGridTextColumn Header="Severity"  Width="90"  Binding="{Binding Severity}"/>
@@ -567,7 +572,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtDatasetNotes" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Dataset notes from the last scan appear here."/>
+                             Text="Dataset notes from the last scan appear here."
+                             ToolTip="The notes about the data that the last scan could not read."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -585,12 +591,12 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The application, package, software update and task sequence deployments of the site.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Deployment" Width="2*" Binding="{Binding DeploymentName}"/>
                             <DataGridTextColumn Header="Type" Width="110" Binding="{Binding DeploymentType}"/>
                             <DataGridTextColumn Header="Collection" Width="2*" Binding="{Binding CollectionName}"/>
@@ -608,7 +614,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtDeployDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a deployment to see status breakdown."/>
+                             Text="Select a deployment to see status breakdown."
+                             ToolTip="The status breakdown of the selected deployment."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -626,15 +633,15 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The content that failed or is in progress on a distribution point.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Content Name" Width="2*" Binding="{Binding ContentName}"/>
                             <DataGridTextColumn Header="Type" Width="120" Binding="{Binding ContentType}"/>
-                            <DataGridTextColumn Header="Package ID" Width="100" Binding="{Binding PackageID}"/>
+                            <DataGridTextColumn Header="Package ID" Width="100" Binding="{Binding PackageID}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The ID that ConfigMgr gives to the content object."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Total DPs" Width="80" Binding="{Binding TotalDPs}"/>
                             <DataGridTextColumn Header="Installed" Width="80" Binding="{Binding InstalledCount}"/>
                             <DataGridTextColumn Header="Failed" Width="80" Binding="{Binding FailedCount}"/>
@@ -647,7 +654,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtContentDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a content item to see its status on each distribution point."/>
+                             Text="Select a content item to see its distribution status counts."
+                             ToolTip="The distribution status counts of the selected content across distribution points."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -665,16 +673,16 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The distribution points of the site, with their status and pull-distribution point setting.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
-                            <DataGridTextColumn Header="DP Name" Width="2*" Binding="{Binding DPName}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
+                            <DataGridTextColumn Header="DP Name" Width="2*" Binding="{Binding DPName}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The name of the distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Site" Width="80" Binding="{Binding SiteCode}"/>
                             <DataGridTextColumn Header="Status" Width="120" Binding="{Binding Status}"/>
-                            <DataGridTextColumn Header="Pull DP" Width="*" Binding="{Binding IsPullDP}"/>
+                            <DataGridTextColumn Header="Pull DP" Width="*" Binding="{Binding IsPullDP}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="Shows Yes when the distribution point is a pull-distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
 
@@ -683,7 +691,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtDPDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a distribution point to see details."/>
+                             Text="Select a distribution point to see details."
+                             ToolTip="The details of the selected distribution point."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -701,19 +710,19 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The client health and the active status of each device, from the site database.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Device" Width="2*" Binding="{Binding DeviceName}"/>
                             <DataGridTextColumn Header="Health" Width="100" Binding="{Binding HealthState}"/>
                             <DataGridTextColumn Header="Active" Width="80" Binding="{Binding ActiveStatus}"/>
                             <DataGridTextColumn Header="Last Active" Width="130" Binding="{Binding LastOnlineDisplay}"/>
-                            <DataGridTextColumn Header="Last DDR" Width="130" Binding="{Binding LastDDRDisplay}"/>
+                            <DataGridTextColumn Header="Last DDR" Width="130" Binding="{Binding LastDDRDisplay}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The time of the last discovery data record from the device."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Last Policy" Width="130" Binding="{Binding LastPolicyDisplay}"/>
-                            <DataGridTextColumn Header="Last HW Inv" Width="130" Binding="{Binding LastHWDisplay}"/>
+                            <DataGridTextColumn Header="Last HW Inv" Width="130" Binding="{Binding LastHWDisplay}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The time of the last hardware inventory of the device."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Client Version" Width="*" Binding="{Binding ClientVersion}"/>
                         </DataGrid.Columns>
                     </DataGrid>
@@ -723,7 +732,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtClientDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a device to see client health details."/>
+                             Text="Select a device to see client health details."
+                             ToolTip="The client health details of the selected device."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -741,15 +751,15 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The devices that exceed the inactivity threshold, from the site database.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Device" Width="2*" Binding="{Binding DeviceName}"/>
                             <DataGridTextColumn Header="Last Active" Width="140" Binding="{Binding LastOnlineDisplay}"/>
-                            <DataGridTextColumn Header="Last DDR" Width="140" Binding="{Binding LastDDRDisplay}"/>
+                            <DataGridTextColumn Header="Last DDR" Width="140" Binding="{Binding LastDDRDisplay}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The time of the last discovery data record from the device."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Days Since" Width="100" Binding="{Binding DaysSinceContact}"/>
                             <DataGridTextColumn Header="Operating System" Width="2*" Binding="{Binding OperatingSystem}"/>
                             <DataGridTextColumn Header="Client Version" Width="*" Binding="{Binding ClientVersion}"/>
@@ -761,7 +771,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtInactiveDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a device to see contact history."/>
+                             Text="Select a device to see contact history."
+                             ToolTip="The contact history of the selected device."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -779,12 +790,12 @@
                               SelectionMode="Single"
                               Style="{StaticResource ViewDataGrid}"
                               ColumnHeaderStyle="{StaticResource GridHeaderStyle}"
-                              CellStyle="{StaticResource GridCellStyle}">
+                              CellStyle="{StaticResource GridCellStyle}"
+                              ToolTip="The status of the site components and the site system roles.">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="" Width="32"
                                                 Binding="{Binding StatusGlyph}"
-                                                CellStyle="{StaticResource GlyphCellStyle}"
-                                                HeaderStyle="{StaticResource GridHeaderCenterStyle}"/>
+                                                CellStyle="{StaticResource GlyphCellStyle}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderCenterStyle}"><Setter Property="ToolTip" Value="The status of the row, shown as a symbol."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Name" Width="2*" Binding="{Binding Name}"/>
                             <DataGridTextColumn Header="Type" Width="110" Binding="{Binding ItemType}"/>
                             <DataGridTextColumn Header="Server" Width="2*" Binding="{Binding MachineName}"/>
@@ -799,7 +810,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtSiteDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a component or site system for details."/>
+                             Text="Select a component or site system for details."
+                             ToolTip="The details of the selected site component or site system."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -891,7 +903,8 @@
                              FontFamily="Cascadia Code, Consolas, Courier New"
                              FontSize="11"
                              BorderThickness="0"
-                             Margin="4,0,4,4"/>
+                             Margin="4,0,4,4"
+                             ToolTip="The messages that the app writes while it works."/>
                 </DockPanel>
             </Border>
 

@@ -2134,7 +2134,7 @@ function Show-OptionsDialog {
         <Border Grid.Column="0" Grid.Row="0" Padding="6,12,0,12">
             <StackPanel>
                 <Button x:Name="btnCatConnection" Content="Connection" Style="{StaticResource CategoryRowStyle}" ToolTip="Show the ConfigMgr connection settings: the site code, the SMS Provider and the SQL Server."/>
-                <Button x:Name="btnCatScope"      Content="Scan"       Style="{StaticResource CategoryRowStyle}" ToolTip="Show the scan settings: the areas to scan, the pause between calls and the deployment age."/>
+                <Button x:Name="btnCatScope"      Content="Scan"       Style="{StaticResource CategoryRowStyle}" ToolTip="Show the areas to scan, the pause between calls and the deployment age."/>
                 <Button x:Name="btnCatLive"       Content="Live"       Style="{StaticResource CategoryRowStyle}" ToolTip="Show the auto-refresh interval and the inactivity threshold."/>
                 <Button x:Name="btnCatAlerts"     Content="Alerts"     Style="{StaticResource CategoryRowStyle}" ToolTip="Show the threshold alert settings."/>
                 <Button x:Name="btnCatAbout"      Content="About"      Style="{StaticResource CategoryRowStyle}" ToolTip="Show the version, the author and the license of the app."/>
@@ -2152,7 +2152,7 @@ function Show-OptionsDialog {
                          Controls:TextBoxHelper.Watermark="cm01.contoso.com"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The app uses these values for the ConfigMgr drive. Every scan and live query runs through this connection with your ConfigMgr security role. A scan changes nothing, so the account needs read access only."/>
                 <TextBlock Style="{StaticResource OptLabel}" Text="SQL Server (Optional)"/>
-                <TextBox x:Name="txtSqlServer" ToolTip="Enter the SQL Server that hosts the site database, or leave it empty to skip the Client Health and Inactive Devices views." FontSize="12" Padding="6,4,6,4"
+                <TextBox x:Name="txtSqlServer" ToolTip="Enter the SQL Server of the site database, or leave empty to skip SQL views." FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="cm01.contoso.com (blank to skip SQL views)"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The SQL Server instance that hosts the site database CM_&lt;site&gt;. Use the FQDN or FQDN\InstanceName. Leave the box empty to skip the Client Health and Inactive Devices views."/>
                 <CheckBox x:Name="chkSqlTrustCert" ToolTip="Connect to SQL Server without validating its certificate, while the connection stays encrypted." Content="Trust the SQL Server Certificate" FontSize="12" Margin="0,10,0,0"/>
@@ -2170,7 +2170,7 @@ function Show-OptionsDialog {
                            FontSize="11" TextWrapping="Wrap" Margin="0,10,0,0"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
                 <TextBlock Style="{StaticResource OptLabel}" Text="Pause Between Provider Calls (Milliseconds)"/>
-                <TextBox x:Name="txtPacing" ToolTip="Enter the pause in milliseconds between the queries of a scan, or 0 for no pause." FontSize="12" Padding="6,4,6,4" Width="120" HorizontalAlignment="Left" MaxLength="5"/>
+                <TextBox x:Name="txtPacing" ToolTip="Enter the pause in milliseconds between the queries of a scan." FontSize="12" Padding="6,4,6,4" Width="120" HorizontalAlignment="Left" MaxLength="5"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The scan runs its queries one after another. A pause spaces them out on a busy SMS Provider. Enter 0 for no pause."/>
                 <TextBlock Style="{StaticResource OptLabel}" Text="Report Deployments Older Than (Days)"/>
                 <TextBox x:Name="txtDeploymentOldDays" ToolTip="Enter the age in days after which check DPL-06 reports a deployment." FontSize="12" Padding="6,4,6,4" Width="120" HorizontalAlignment="Left" MaxLength="5"/>
@@ -2179,7 +2179,7 @@ function Show-OptionsDialog {
             <StackPanel x:Name="paneLive" Visibility="Collapsed">
                 <TextBlock Text="Live" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
                 <TextBlock Style="{StaticResource OptLabel}" Text="Auto-Refresh Interval (Minutes)"/>
-                <ComboBox x:Name="cboRefreshInterval" ToolTip="Select the minutes between automatic refreshes of the live views, or 0 to turn the refresh off." Width="160" HorizontalAlignment="Left" FontSize="12">
+                <ComboBox x:Name="cboRefreshInterval" ToolTip="Select the minutes between automatic refreshes, or 0 to turn them off." Width="160" HorizontalAlignment="Left" FontSize="12">
                     <ComboBoxItem Content="0"/>
                     <ComboBoxItem Content="5"/>
                     <ComboBoxItem Content="10"/>
@@ -2226,8 +2226,8 @@ function Show-OptionsDialog {
         </Grid>
         <Border Grid.Row="1" Grid.ColumnSpan="3" Padding="16,12,16,12">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="btnOk"     Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True"/>
-                <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True"/>
+                <Button x:Name="btnOk"     Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True" ToolTip="Save the settings and close the dialog."/>
+                <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True" ToolTip="Close the dialog and discard the changes."/>
             </StackPanel>
         </Border>
     </Grid>
@@ -2286,7 +2286,7 @@ function Show-OptionsDialog {
     if ($script:Site.Active) {
         # The launcher chooses the site (Q-112f). The field shows it and does not change it.
         $txtSiteCode.IsReadOnly = $true
-        $txtSiteCode.ToolTip = 'The site is chosen in the AppPackager Suite launcher. Restart this tool after you change it.'
+        $txtSiteCode.ToolTip = 'Change the site in the AppPackager Suite launcher, then restart this tool.'
     }
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
     $txtSqlServer.Text   = [string]$global:Prefs.SQLServer
@@ -2475,7 +2475,7 @@ function Show-SupersedenceFixDialog {
         <CheckBox x:Name="chkRevisions" Grid.Row="2" Margin="0,8,0,0" FontSize="12" IsChecked="True" IsEnabled="False"
                   Controls:ControlsHelper.ContentCharacterCasing="Normal"
                   Content="Also Delete the Old Revisions This Fix Creates"
-                  ToolTip="The change makes a new revision of each application. This step deletes the older revisions of the changed applications, so that check APP-05 does not report them. A revision that another object still uses stays."/>
+                  ToolTip="Delete the older revisions of the changed applications that no other object uses."/>
         <ProgressBar x:Name="barRunning" Grid.Row="3" Height="4" Margin="0,8,0,0" IsIndeterminate="True" Visibility="Collapsed"/>
         <DataGrid x:Name="gridPlan" Grid.Row="4" Margin="0,12,0,0" IsReadOnly="True" AutoGenerateColumns="False"
                   CanUserAddRows="False" CanUserDeleteRows="False" SelectionMode="Single" SelectionUnit="FullRow"
@@ -2483,7 +2483,8 @@ function Show-SupersedenceFixDialog {
                   Background="{DynamicResource MahApps.Brushes.ThemeBackground}"
                   Foreground="{DynamicResource MahApps.Brushes.ThemeForeground}"
                   BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1"
-                  HorizontalGridLinesBrush="{DynamicResource MahApps.Brushes.Gray8}">
+                  HorizontalGridLinesBrush="{DynamicResource MahApps.Brushes.Gray8}"
+                  ToolTip="The references to deleted applications that the fix removes, with the result of each.">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Application" Width="*" Binding="{Binding ApplicationName}"/>
                 <DataGridTextColumn Header="Deployment Type" Width="*" Binding="{Binding DeploymentTypeName}"/>
@@ -2493,7 +2494,7 @@ function Show-SupersedenceFixDialog {
         </DataGrid>
         <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="btnApply"  Content="Remove References" ToolTip="Remove the listed references from the applications, then run the check again on them." Style="{StaticResource DialogAccentButton}" MinWidth="150" IsEnabled="False"/>
-            <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource DialogButton}"/>
+            <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource DialogButton}" ToolTip="Close the dialog, or stop after the current application while the fix runs."/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -2758,7 +2759,8 @@ function Show-BlockersDialog {
                   Background="{DynamicResource MahApps.Brushes.ThemeBackground}"
                   Foreground="{DynamicResource MahApps.Brushes.ThemeForeground}"
                   BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1"
-                  HorizontalGridLinesBrush="{DynamicResource MahApps.Brushes.Gray8}">
+                  HorizontalGridLinesBrush="{DynamicResource MahApps.Brushes.Gray8}"
+                  ToolTip="The objects that block the deletion of the selected application.">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Kind" Width="190" Binding="{Binding Kind}"/>
                 <DataGridTextColumn Header="Name" Width="*" Binding="{Binding Name}"/>
@@ -2766,7 +2768,7 @@ function Show-BlockersDialog {
             </DataGrid.Columns>
         </DataGrid>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button x:Name="btnClose" Content="Close" Style="{StaticResource DialogButton}" IsCancel="True"/>
+            <Button x:Name="btnClose" Content="Close" Style="{StaticResource DialogButton}" IsCancel="True" ToolTip="Close the dialog."/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
