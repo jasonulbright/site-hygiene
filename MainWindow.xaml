@@ -300,13 +300,11 @@
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="2*" MinWidth="120"/>
                     </Grid.ColumnDefinitions>
 
                     <Button x:Name="btnScan"
+                            VerticalAlignment="Top"
                             Grid.Column="0"
                             Content="Scan"
                             Style="{StaticResource SquareInlineButtonStyle}"
@@ -314,6 +312,7 @@
                             ToolTip="Run a read-only hygiene scan on the connected site."/>
 
                     <Button x:Name="btnRefreshAll"
+                            VerticalAlignment="Top"
                             Grid.Column="0"
                             Content="Refresh All"
                             Style="{StaticResource SquareInlineButtonStyle}"
@@ -322,6 +321,7 @@
                             ToolTip="Refresh every live view."/>
 
                     <Button x:Name="btnPauseResume"
+                            VerticalAlignment="Top"
                             Grid.Column="1"
                             Content="Pause Auto-Refresh"
                             Style="{StaticResource SquareInlineButtonStyle}"
@@ -331,6 +331,8 @@
 
                     <TextBox x:Name="txtFilter" ToolTip="Type text to show only the rows of the current view that contain it."
                              Grid.Column="2"
+                             Height="26"
+                             VerticalAlignment="Top"
                              FontSize="12"
                              Padding="6,4,6,4"
                              Margin="8,0,8,0"
@@ -338,6 +340,8 @@
 
                     <ComboBox x:Name="cboCategory"
                               Grid.Column="3"
+                              Height="26"
+                              VerticalAlignment="Top"
                               Width="150"
                               Margin="0,0,8,0"
                               FontSize="12"
@@ -363,6 +367,8 @@
 
                     <ComboBox x:Name="cboSeverity"
                               Grid.Column="4"
+                              Height="26"
+                              VerticalAlignment="Top"
                               Width="120"
                               Margin="0,0,8,0"
                               FontSize="12"
@@ -375,6 +381,8 @@
 
                     <ComboBox x:Name="cboRelKind"
                               Grid.Column="5"
+                              Height="26"
+                              VerticalAlignment="Top"
                               Width="140"
                               Margin="0,0,8,0"
                               FontSize="12"
@@ -387,6 +395,8 @@
 
                     <ComboBox x:Name="cboRelStatus"
                               Grid.Column="6"
+                              Height="26"
+                              VerticalAlignment="Top"
                               Width="150"
                               Margin="0,0,8,0"
                               FontSize="12"
@@ -399,6 +409,8 @@
 
                     <ComboBox x:Name="cboStatus"
                               Grid.Column="7"
+                              Height="26"
+                              VerticalAlignment="Top"
                               Width="130"
                               Margin="0,0,8,0"
                               FontSize="12"
@@ -410,15 +422,18 @@
                         <ComboBoxItem Content="Failed / Error"/>
                     </ComboBox>
 
-                    <Button x:Name="btnExportCsv"  Grid.Column="8" Content="Export CSV"  Style="{StaticResource SquareInlineButtonStyle}"
-                            ToolTip="Export the filtered rows of the current view to a CSV file."/>
-                    <Button x:Name="btnExportHtml" Grid.Column="9" Content="Export HTML" Style="{StaticResource SquareInlineButtonStyle}"
-                            ToolTip="Export the filtered rows of the current view to an HTML report."/>
-                    <Button x:Name="btnExportInventory" Grid.Column="10" Content="Export Inventory" Style="{StaticResource SquareInlineButtonStyle}"
-                            ToolTip="Export applications, packages, task sequences, and collection references from the SMS Provider to one CSV file."/>
-                    <Button x:Name="btnCopySummary" Grid.Column="11" Content="Copy Summary" Style="{StaticResource SquareInlineButtonStyle}"
-                            Visibility="Collapsed"
-                            ToolTip="Copy the live health summary to the clipboard."/>
+                    <!-- The export buttons wrap onto a second line when the window is narrow. -->
+                    <WrapPanel Grid.Column="8" Margin="0,-2,0,-2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <Button x:Name="btnExportCsv"  Margin="0,2,8,2" Content="Export CSV"  Style="{StaticResource SquareInlineButtonStyle}"
+                                ToolTip="Export the filtered rows of the current view to a CSV file."/>
+                        <Button x:Name="btnExportHtml" Margin="0,2,8,2" Content="Export HTML" Style="{StaticResource SquareInlineButtonStyle}"
+                                ToolTip="Export the filtered rows of the current view to an HTML report."/>
+                        <Button x:Name="btnExportInventory" Margin="0,2,8,2" Content="Export Inventory" Style="{StaticResource SquareInlineButtonStyle}"
+                                ToolTip="Export applications, packages, task sequences, and collection references from the SMS Provider to one CSV file."/>
+                        <Button x:Name="btnCopySummary" Margin="0,2,8,2" Content="Copy Summary" Style="{StaticResource SquareInlineButtonStyle}"
+                                Visibility="Collapsed"
+                                ToolTip="Copy the live health summary to the clipboard."/>
+                    </WrapPanel>
                 </Grid>
             </Border>
 
