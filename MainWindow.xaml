@@ -654,8 +654,8 @@
                                   ResizeDirection="Rows"/>
 
                     <TextBox x:Name="txtContentDetail" Grid.Row="2" Style="{StaticResource DetailTextStyle}"
-                             Text="Select a content item to see its status on each distribution point."
-                             ToolTip="The status of the selected content on each distribution point."/>
+                             Text="Select a content item to see its distribution status counts."
+                             ToolTip="The distribution status counts of the selected content across distribution points."/>
                 </Grid>
 
                 <!-- ============================================================ -->
@@ -682,7 +682,7 @@
                             <DataGridTextColumn Header="DP Name" Width="2*" Binding="{Binding DPName}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="The name of the distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                             <DataGridTextColumn Header="Site" Width="80" Binding="{Binding SiteCode}"/>
                             <DataGridTextColumn Header="Status" Width="120" Binding="{Binding Status}"/>
-                            <DataGridTextColumn Header="Pull DP" Width="*" Binding="{Binding IsPullDP}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="Shows True when the distribution point is a pull-distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
+                            <DataGridTextColumn Header="Pull DP" Width="*" Binding="{Binding IsPullDP}"><DataGridTextColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource GridHeaderStyle}"><Setter Property="ToolTip" Value="Shows Yes when the distribution point is a pull-distribution point."/></Style></DataGridTextColumn.HeaderStyle></DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
 
