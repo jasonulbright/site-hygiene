@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- **Export Inventory** is on the first toolbar row, beside the other export buttons. It was on a second row under **Scan**.
+- **Export Inventory** is on the first toolbar row, beside the other export buttons. It was on a second row under **Scan**. In a narrow window the export buttons go onto a second line, so none is cut off.
 
 ### Changed
 
