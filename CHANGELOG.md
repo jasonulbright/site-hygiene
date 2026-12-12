@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- UPD-03 shows the last error code of an automatic deployment rule as hexadecimal, with the text of the code when it is known.
+
 ## [2026.12.12.0052] - 2026-12-12
 
 ## 3 checks added: PKG-02, PKG-03 and TSQ-07

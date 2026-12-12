@@ -1389,6 +1389,23 @@ Describe 'Test-HygAdrChecks (UPD-03)' {
         ($f | Where-Object { $_.ObjectName -eq 'Stale' }).Severity | Should -Be 'Warning'
         ($f | Where-Object { $_.ObjectName -eq 'Erroring' }).FixScript | Should -Match 'Invoke-CMSoftwareUpdateAutoDeploymentRule'
     }
+
+    It 'shows a signed error code as hexadecimal with its text' {
+        Mock Get-SuiteErrorText { 'The application was not detected after installation completed.' } -ModuleName SiteHygieneCommon
+        $data = New-HygData -AutoDeploymentRules @(
+            [pscustomobject]@{ Name = 'Erroring'; AutoDeploymentEnabled = $true; LastRunTime = (Get-Date).AddDays(-1); LastErrorCode = [int]-2016410844 })
+        $f = @(Test-HygAdrChecks -Data $data)
+        $f[0].Evidence | Should -BeLike '*error code 0x87D00324 (The application was not detected after installation completed.); *'
+        Should -Invoke Get-SuiteErrorText -ModuleName SiteHygieneCommon -Times 1 -Exactly -ParameterFilter { $Code -eq -2016410844 }
+    }
+
+    It 'shows the hexadecimal code only when the code has no text' {
+        Mock Get-SuiteErrorText { '' } -ModuleName SiteHygieneCommon
+        $data = New-HygData -AutoDeploymentRules @(
+            [pscustomobject]@{ Name = 'Erroring'; AutoDeploymentEnabled = $true; LastRunTime = (Get-Date).AddDays(-1); LastErrorCode = 5 })
+        $f = @(Test-HygAdrChecks -Data $data)
+        $f[0].Evidence | Should -BeLike '*error code 0x00000005; *'
+    }
 }
 
 Describe 'Dataset-failure skipping' {

@@ -6,6 +6,8 @@ The Findings view lists every finding of the last scan.
 
 A scan runs the checks of [Checks](../reference/checks.md) over the data of the site. Each finding shows the object, the evidence, a recommendation and the PowerShell that a fix would run. **Suppress** hides an accepted finding. **Run Fix** runs the fix script of a finding after you confirm the script in a dialog. **Fix Supersedence** removes the broken supersedence references of SUP-01 findings after you confirm a plan. A scan never changes the site.
 
+The evidence of an UPD-03 error finding shows the last error code of the automatic deployment rule as hexadecimal. The text of the code follows it in parentheses when the text is known.
+
 ## When to use it
 
 Use it after a scan, to decide for each finding whether to fix it, to suppress it or to leave it.
