@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026.12.12.0051] - 2026-12-12
+
+## 52 tooltips reworded or added in Site Hygiene
+
+### Changed
+
+- Reword 12 tooltips so they use the same words as the other tools.
+- Add tooltips to 40 controls that had none.
+- Say "dialog" in the tips of the dialog buttons, and name ConfigMgr in the ID tip.
+
 ## [2026.12.10.0050] - 2026-12-10
 
 ## 1 CSV with every application, package, task sequence and collection reference
