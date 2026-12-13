@@ -1864,7 +1864,7 @@ function Test-HygAdrChecks {
             $number = [long]$adr.LastErrorCode
             if ($number -lt 0) { $number += 4294967296 }
             $codeText = '0x{0:X8}' -f $number
-            $errorText = Get-SuiteErrorText -Code $adr.LastErrorCode
+            $errorText = $(if (Get-Command -Name Get-SuiteErrorText -ErrorAction SilentlyContinue) { Get-SuiteErrorText -Code $adr.LastErrorCode })
             if ($errorText) { $codeText = '{0} ({1})' -f $codeText, $errorText }
             New-HygieneFinding -CheckId 'UPD-03' -Severity Error -Category 'Updates' `
                 -ObjectType 'ADR' -ObjectId '' -ObjectName $adr.Name `
