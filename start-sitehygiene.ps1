@@ -1571,9 +1571,13 @@ function Invoke-AlertEvaluation {
 # Live refresh. The queries run one after another on the shared background
 # runspace; the overlay shows the current step.
 # =============================================================================
+# The sign-in of another site database account that failed. The timed refresh does not try it again, so that a wrong
+# password cannot lock the account. Refresh All, or a changed account, password or server, tries it again.
+$script:SqlHoldKey = ''
+
 function Invoke-RefreshAll {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Posts work to the background runspace and arms a DispatcherTimer.')]
-    param()
+    param([switch]$Timed)
     if (-not $global:Prefs.SiteCode -or -not $global:Prefs.SMSProvider) {
         Add-LogLine 'Refresh: set the site code and the SMS Provider in Options first.' -Level WARN
         Set-StatusText 'Open Options to set the site code and the SMS Provider, then refresh.'
@@ -1586,7 +1590,7 @@ function Invoke-RefreshAll {
     $script:BgKind = 'Refresh'
     if ($script:AutoTimer) { $script:AutoTimer.Stop() }
 
-    $script:BgState = [hashtable]::Synchronized(@{ Step = 'Connecting...'; Done = $false; Result = $null; ErrorMsg = $null })
+    $script:BgState = [hashtable]::Synchronized(@{ Step = 'Connecting...'; Done = $false; Result = $null; ErrorMsg = $null; SqlSignInFailed = $false })
     $script:BgInfoIndex = 0
     $script:RefreshStarted = Get-Date
     $btnRefreshAll.IsEnabled = $false
@@ -1603,10 +1607,21 @@ function Invoke-RefreshAll {
     $trustSql    = [bool]$global:Prefs.SqlTrustServerCertificate
     $sqlTimeout  = [int]$global:Prefs.SqlQueryTimeoutSeconds
 
+    # The files give the account at each refresh; $null is the signed-in account.
+    $signIn = $null
+    if ($sqlServer) { $signIn = Get-HygieneSiteDatabaseSignIn -Prefs $global:Prefs -Path $global:PrefsPath -Site $script:Site }
+    $hold = Resolve-HygieneSqlHold -HoldKey $script:SqlHoldKey -SiteCode $siteCode -SignIn $signIn -Timed:$Timed
+    $script:SqlHoldKey = $hold.HoldKey
+    $script:SqlSignInKey = $hold.Key
+    if ($hold.Held) {
+        Add-LogLine ('Not read: the last sign-in of the site database account {0} failed. The timed refresh did not try the sign-in again, so that a wrong password cannot lock the account. Check the account, and change the account or the password in Options, Connection. Select Refresh All to try the sign-in again.' -f $signIn.UserName) -Level WARN
+        $sqlServer = ''
+    }
+
     $script:BgPowerShell = [powershell]::Create()
     $script:BgPowerShell.Runspace = $script:BgRunspace
     [void]$script:BgPowerShell.AddScript({
-        param($SiteCode, $SMSProvider, $SQLServer, $ThresholdDays, $State, $TrustSql, $SqlTimeout)
+        param($SiteCode, $SMSProvider, $SQLServer, $ThresholdDays, $State, $TrustSql, $SqlTimeout, $SignIn)
         try {
             # The site database reads use the configured timeout (preference SqlQueryTimeoutSeconds; 0 = no limit).
             Set-HygieneSqlTimeout -Seconds ([Math]::Max(0, [int]$SqlTimeout))
@@ -1619,7 +1634,8 @@ function Invoke-RefreshAll {
             $sqlOk = $false
             if ($SQLServer) {
                 $State.Step = "Testing SQL connection ($SQLServer)..."
-                $sqlOk = Test-SQLConnection -SQLServer $SQLServer -SiteCode $SiteCode -TrustServerCertificate $TrustSql
+                $sqlOk = Test-SQLConnection -SQLServer $SQLServer -SiteCode $SiteCode -TrustServerCertificate $TrustSql -SignIn $SignIn
+                if (Test-HygieneSqlSignInFailed) { $State.SqlSignInFailed = $true }
             }
 
             $State.Step = 'Querying deployment health...'
@@ -1648,15 +1664,20 @@ function Invoke-RefreshAll {
             if ($sqlOk) {
                 $State.Step = 'Querying client health (SQL)...'
                 try {
-                    $clientData = @(Get-ClientHealthSummary -SQLServer $SQLServer -SiteCode $SiteCode -TrustServerCertificate $TrustSql)
+                    $clientData = @(Get-ClientHealthSummary -SQLServer $SQLServer -SiteCode $SiteCode -TrustServerCertificate $TrustSql -SignIn $SignIn)
                     $clientCounts = Get-ClientHealthCounts -ClientData $clientData
                 } catch { $clientData = @() }
+                # A refused account is not tried a second time in the same refresh.
+                if (Test-HygieneSqlSignInFailed) { $State.SqlSignInFailed = $true; $sqlOk = $false }
+            }
+            if ($sqlOk) {
 
                 $State.Step = "Querying inactive devices (>$ThresholdDays days)..."
                 try {
-                    $inactiveData = @(Get-InactiveDevices -SQLServer $SQLServer -SiteCode $SiteCode -ThresholdDays $ThresholdDays -TrustServerCertificate $TrustSql)
+                    $inactiveData = @(Get-InactiveDevices -SQLServer $SQLServer -SiteCode $SiteCode -ThresholdDays $ThresholdDays -TrustServerCertificate $TrustSql -SignIn $SignIn)
                     $inactiveCounts = Get-InactiveDeviceCounts -DeviceData $inactiveData
                 } catch { $inactiveData = @() }
+                if (Test-HygieneSqlSignInFailed) { $State.SqlSignInFailed = $true }
             }
 
             $componentData = @(); $systemData = @(); $siteCounts = $null
@@ -1688,7 +1709,7 @@ function Invoke-RefreshAll {
         }
         catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
         finally { $State.Done = $true }
-    }).AddArgument($siteCode).AddArgument($smsProvider).AddArgument($sqlServer).AddArgument($threshold).AddArgument($script:BgState).AddArgument($trustSql).AddArgument($sqlTimeout)
+    }).AddArgument($siteCode).AddArgument($smsProvider).AddArgument($sqlServer).AddArgument($threshold).AddArgument($script:BgState).AddArgument($trustSql).AddArgument($sqlTimeout).AddArgument($signIn)
 
     $script:BgInvokeHandle = $script:BgPowerShell.BeginInvoke()
     $script:BgTimer = New-Object System.Windows.Threading.DispatcherTimer
@@ -1701,6 +1722,7 @@ function Invoke-RefreshAll {
         Read-BgInformationStream
         if ($script:BgState -and $script:BgState.Done) {
             Complete-BgInvoke
+            if ($script:BgState.SqlSignInFailed) { $script:SqlHoldKey = $script:SqlSignInKey }
 
             if ($script:BgState.ErrorMsg) {
                 $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
@@ -1768,7 +1790,7 @@ function Start-AutoRefreshIfEnabled {
     if ($minutes -le 0) { return }
     if (-not $script:AutoTimer) {
         $script:AutoTimer = New-Object System.Windows.Threading.DispatcherTimer
-        $script:AutoTimer.Add_Tick({ Invoke-RefreshAll })
+        $script:AutoTimer.Add_Tick({ Invoke-RefreshAll -Timed })
     }
     $script:AutoTimer.Interval = [TimeSpan]::FromMinutes($minutes)
     $script:AutoTimer.Start()
@@ -2142,7 +2164,8 @@ function Show-OptionsDialog {
         </Border>
         <Border Grid.Column="1" Grid.Row="0" Background="{DynamicResource MahApps.Brushes.Gray8}"/>
         <Grid Grid.Column="2" Grid.Row="0" Margin="20,16,20,16">
-            <StackPanel x:Name="paneConnection" Visibility="Visible">
+            <ScrollViewer x:Name="scrollConnection" VerticalScrollBarVisibility="Auto" Visibility="Visible">
+            <StackPanel x:Name="paneConnection">
                 <TextBlock Text="Configuration Manager Connection" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
                 <TextBlock Style="{StaticResource OptLabel}" FontSize="14" FontWeight="Bold" Text="Site Code"/>
                 <TextBox x:Name="txtSiteCode" ToolTip="Enter the three-character site code of the ConfigMgr site." FontSize="12" Padding="6,4,6,4" MaxLength="3"
@@ -2155,9 +2178,21 @@ function Show-OptionsDialog {
                 <TextBox x:Name="txtSqlServer" ToolTip="Enter the SQL Server of the site database, or leave empty to skip SQL views." FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="cm01.contoso.com (blank to skip SQL views)"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The SQL Server instance that hosts the site database CM_&lt;site&gt;. Use the FQDN or FQDN\InstanceName. Leave the box empty to skip the Client Health and Inactive Devices views."/>
+                <TextBlock Style="{StaticResource OptLabel}" Text="Site database account"/>
+                <ComboBox x:Name="cboSqlAccount" ToolTip="Select the account of the site database connection. It needs db_datareader on the database." FontSize="12" Width="240" HorizontalAlignment="Left">
+                    <ComboBoxItem Content="Signed-in Windows account" Tag="SignedInAccount"/>
+                    <ComboBoxItem Content="Another Windows account" Tag="WindowsAccount"/>
+                    <ComboBoxItem Content="SQL Server login" Tag="SqlLogin"/>
+                </ComboBox>
+                <TextBlock Style="{StaticResource OptLabel}" Text="User name"/>
+                <TextBox x:Name="txtSqlUser" ToolTip="Enter DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login." FontSize="12" Padding="6,4,6,4" MaxLength="256"/>
+                <TextBlock Style="{StaticResource OptLabel}" Text="Password"/>
+                <PasswordBox x:Name="pwdSqlPassword" ToolTip="Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password." FontSize="12" Padding="6,4,6,4"/>
+                <TextBlock x:Name="txtSqlPasswordSaved" Style="{StaticResource OptHint}" Text="A value is saved. Leave this empty to keep it." Visibility="Collapsed"/>
                 <CheckBox x:Name="chkSqlTrustCert" ToolTip="Connect to SQL Server without validating its certificate, while the connection stays encrypted." Content="Trust the SQL Server Certificate" FontSize="12" Margin="0,10,0,0"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The connection stays encrypted, but the app does not validate the server certificate. Clear this box when this computer trusts the SQL Server certificate."/>
             </StackPanel>
+            </ScrollViewer>
             <StackPanel x:Name="paneScope" Visibility="Collapsed">
                 <TextBlock Text="Scan" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
                 <TextBlock Text="A scan reads only the data that the selected areas need. An area marked slow reads one object at a time from the SMS Provider, so it takes longer on a large site."
@@ -2250,7 +2285,7 @@ function Show-OptionsDialog {
     }
 
     $panes = @{
-        Connection = $dlg.FindName('paneConnection')
+        Connection = $dlg.FindName('scrollConnection')
         Scope      = $dlg.FindName('paneScope')
         Live       = $dlg.FindName('paneLive')
         Alerts     = $dlg.FindName('paneAlerts')
@@ -2291,6 +2326,26 @@ function Show-OptionsDialog {
     $txtSmsProvider.Text = [string]$global:Prefs.SMSProvider
     $txtSqlServer.Text   = [string]$global:Prefs.SQLServer
     $chkSqlTrustCert.IsChecked = [bool]$global:Prefs.SqlTrustServerCertificate
+
+    $cboSqlAccount       = $dlg.FindName('cboSqlAccount')
+    $txtSqlUser          = $dlg.FindName('txtSqlUser')
+    $pwdSqlPassword      = $dlg.FindName('pwdSqlPassword')
+    $txtSqlPasswordSaved = $dlg.FindName('txtSqlPasswordSaved')
+    $database = Get-HygieneSiteDatabaseSetting -Path $global:PrefsPath -Site $script:Site
+    # A kind that this version does not know, or files that cannot be read, select nothing: OK then keeps the values.
+    $loadedKind = $(if ($database.Problem) { $null } else { Get-SiteDatabaseAccountKind -Value $database.Account })
+    foreach ($item in $cboSqlAccount.Items) { if ($loadedKind -and [string]$item.Tag -ceq $loadedKind) { $cboSqlAccount.SelectedItem = $item } }
+    $txtSqlUser.Text = [string]$database.UserName
+    $stored = Get-HygieneSiteDatabaseSignIn -Prefs $global:Prefs -Path $global:PrefsPath -Site $script:Site -Setting $database
+    if ($stored -and -not $stored.Refusal) { $txtSqlPasswordSaved.Visibility = [System.Windows.Visibility]::Visible }
+    # The user name and the password are for another account only.
+    $accountChanged = {
+        $other = [bool]($cboSqlAccount.SelectedItem -and [string]$cboSqlAccount.SelectedItem.Tag -ne 'SignedInAccount')
+        $txtSqlUser.IsEnabled = $other
+        $pwdSqlPassword.IsEnabled = $other
+    }
+    $cboSqlAccount.Add_SelectionChanged($accountChanged)
+    & $accountChanged
     $txtPacing.Text      = [string][int]$global:Prefs.ProviderPacingMs
     $txtDeploymentOldDays.Text = [string]$(if ([int]$global:Prefs.DeploymentOldDays -gt 0) { [int]$global:Prefs.DeploymentOldDays } else { 365 })
 
@@ -2336,6 +2391,19 @@ function Show-OptionsDialog {
             [void][System.Windows.MessageBox]::Show($dlg, 'The age of an old deployment must be a whole number of days from 30 to 5000.', 'Scan')
             return
         }
+        $account = $(if ($cboSqlAccount.SelectedItem) { [string]$cboSqlAccount.SelectedItem.Tag } else { '' })
+        $sqlUser = ([string]$txtSqlUser.Text).Trim()
+        $typed = $pwdSqlPassword.SecurePassword
+        if ($account -and $account -ne 'SignedInAccount') {
+            $problem = Get-SiteDatabaseUserNameProblem -Account $account -UserName $sqlUser
+            if (-not $problem -and $typed.Length -gt 0 -and -not ([string]$txtSqlServer.Text).Trim()) { $problem = 'Enter the SQL Server. The password is stored for that name.' }
+            if (-not $problem -and $account -eq 'SqlLogin' -and $typed.Length -gt 128) { $problem = 'A SQL Server password has at most 128 characters.' }
+            if ($problem) {
+                & $showPane 'Connection'
+                [void][System.Windows.MessageBox]::Show($dlg, $problem, 'Site database account')
+                return
+            }
+        }
         $global:Prefs['DeploymentOldDays'] = $oldDays
         # Empty means everything, so areas added by a later version are
         # scanned without revisiting this dialog.
@@ -2349,6 +2417,12 @@ function Show-OptionsDialog {
         $global:Prefs.SMSProvider = $newProvider
         $global:Prefs.SQLServer   = $newSql
         $global:Prefs.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
+        if ($account) {
+            $changed = $changed -or ($account -ne [string]$global:Prefs['SiteDatabaseAccount']) -or ($sqlUser -ne [string]$global:Prefs['SiteDatabaseUserName']) -or ($typed.Length -gt 0)
+            $global:Prefs['SiteDatabaseAccount']  = $account
+            $global:Prefs['SiteDatabaseUserName'] = $sqlUser
+            Save-HygieneSiteDatabasePassword -Prefs $global:Prefs -Site $script:Site -Password $typed
+        }
         $global:Prefs.AutoRefreshMinutes    = $(if ($cboRefreshInterval.SelectedItem) { [int]([string]$cboRefreshInterval.SelectedItem.Content) } else { 15 })
         $global:Prefs.InactiveThresholdDays = $(if ($cboInactiveDays.SelectedItem)    { [int]([string]$cboInactiveDays.SelectedItem.Content) }    else { 14 })
         $global:Prefs.AlertsEnabled         = [bool]$chkAlertsEnabled.IsChecked

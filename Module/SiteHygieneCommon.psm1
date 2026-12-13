@@ -34,6 +34,8 @@
 if (-not (Get-Module SuiteCommon)) {
     Import-Module (Join-Path $PSScriptRoot '..\Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking
 }
+# The account of the site database connection; the same file is in App Packager.
+Import-Module (Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1') -DisableNameChecking
 
 # Timed-out content probes are stopped asynchronously so the scan thread
 # never blocks on a dead SMB endpoint. Keep them rooted until a later probe
@@ -4607,7 +4609,7 @@ function Get-HygieneSiteKey {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Returns the full key list by design.')]
     [OutputType([string[]])]
     param()
-    return @('SiteCode', 'SMSProvider', 'SQLServer')
+    return @('SiteCode', 'SMSProvider', 'SQLServer', 'SiteDatabaseAccount', 'SiteDatabaseUserName')
 }
 
 function Get-HygienePreferenceDefault {
@@ -4623,6 +4625,11 @@ function Get-HygienePreferenceDefault {
         SMSProvider               = ''
         SQLServer                 = ''
         SqlTrustServerCertificate = $true
+        # The site database account when it is not the signed-in account. The passwords stay in the prefs file beside
+        # the script, DPAPI-protected for the Windows user, by site.
+        SiteDatabaseAccount       = ''
+        SiteDatabaseUserName      = ''
+        SiteDatabasePasswordsProtected = [pscustomobject]@{}
         SqlQueryTimeoutSeconds    = 300
         ScanScopes                = @()
         ProviderPacingMs          = 0
@@ -4665,6 +4672,149 @@ function Get-HygieneSitePath {
     }
 }
 
+function Get-HygienePrefsFileState {
+    # A prefs file as it is now. Problem says why it cannot say which site database account it names.
+    param([Parameter(Mandatory)][string]$Path)
+    $state = [pscustomobject]@{ Problem = ''; Data = $null }
+    $sideFiles = {
+        $folder = Split-Path -Path $Path -Parent
+        if ($folder -and (Test-Path -LiteralPath $folder -PathType Container)) {
+            $name = Split-Path -Path $Path -Leaf
+            Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($name + '.', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -match '\.(tmp|bak)$|\.unreadable-' }
+        }
+    }
+    $exists = $false
+    for ($try = 0; $try -lt 5; $try++) {
+        $exists = Test-Path -LiteralPath $Path -PathType Leaf
+        if ($exists) {
+            try { $state.Data = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+            catch { $state.Data = $null }
+            if ($null -ne $state.Data) { return $state }
+        }
+        elseif (@(& $sideFiles).Count -eq 0) { return $state }
+        # A writer that replaces the file holds it for a moment.
+        Start-Sleep -Milliseconds 100
+    }
+    if ($exists) { $state.Problem = 'a preferences file is damaged or locked'; return $state }
+    foreach ($file in @(& $sideFiles)) {
+        try { $copy = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+        catch { continue }
+        if ($copy -and $copy.PSObject.Properties['SiteDatabaseAccount'] -and (Get-SiteDatabaseAccountKind -Value $copy.SiteDatabaseAccount) -cne 'SignedInAccount') {
+            $state.Problem = 'a preferences file is missing, and a copy of it names another site database account'
+        }
+    }
+    return $state
+}
+
+function Get-HygieneSiteDatabaseKey {
+    # The site under which the password of the site database account is stored.
+    param($Site, [AllowEmptyString()][AllowNull()][string]$SiteCode)
+    if ($Site -and $Site.Active) { return [string]$Site.SiteFolder }
+    $code = ([string]$SiteCode).Trim().ToUpperInvariant()
+    if ($code) { return $code }
+    return 'default'
+}
+
+function Get-HygieneSiteDatabaseSetting {
+    <#
+    .SYNOPSIS
+        The site database account that the prefs files hold now.
+    .DESCRIPTION
+        Problem says why the account is not known. A caller then never uses the signed-in account.
+    #>
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][string]$Path, $Site)
+    $state = [pscustomobject]@{ Account = ''; UserName = ''; Problem = '' }
+    $global = Get-HygienePrefsFileState -Path $Path
+    if ($global.Problem) { $state.Problem = $global.Problem; return $state }
+    $source = $global.Data
+    if ($Site -and $Site.Active) {
+        $siteFile = Get-HygienePrefsFileState -Path (Join-Path $Site.ToolFolder 'prefs.json')
+        if ($siteFile.Problem) { $state.Problem = $siteFile.Problem; return $state }
+        if ($null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) { $source = $siteFile.Data }
+        else {
+            # An account saved before the site had its own folder applies to that site.
+            $oldCode = ''
+            if ($source -and $source.PSObject.Properties['SiteCode']) { $oldCode = ([string]$source.SiteCode).Trim() }
+            if ($oldCode -and $oldCode -ne [string]$Site.SiteCode) { $source = $null }
+            if ($null -eq $siteFile.Data -and $global.Data -and $global.Data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $global.Data.SiteDatabasePasswordsProtected -and
+                $global.Data.SiteDatabasePasswordsProtected.PSObject.Properties[[string]$Site.SiteFolder]) {
+                $state.Problem = 'the preferences file of the site is missing, and a password is stored for the site'
+                return $state
+            }
+        }
+    }
+    if ($source) {
+        if ($source.PSObject.Properties['SiteDatabaseAccount']) { $state.Account = [string]$source.SiteDatabaseAccount }
+        if ($source.PSObject.Properties['SiteDatabaseUserName']) { $state.UserName = [string]$source.SiteDatabaseUserName }
+    }
+    return $state
+}
+
+function Get-HygieneSiteDatabaseSignIn {
+    <#
+    .SYNOPSIS
+        The sign-in of the site database, or $null for the signed-in account.
+    .DESCRIPTION
+        The account comes from the files as they are now, or from -Setting (the values of the Options dialog). The
+        stored password must fit the site, the account, the user name and the SQL Server.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$Prefs,
+        [Parameter(Mandatory)][string]$Path,
+        $Site,
+        $Setting,
+        [securestring]$TypedPassword
+    )
+    if (-not $Setting) { $Setting = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site }
+    $key = Get-HygieneSiteDatabaseKey -Site $Site -SiteCode $Prefs['SiteCode']
+    $stored = ''
+    $map = $Prefs['SiteDatabasePasswordsProtected']
+    if ($map -and $map.PSObject.Properties[$key]) { $stored = [string]$map.PSObject.Properties[$key].Value }
+    return Get-SiteDatabaseSignIn -Account $Setting.Account -UserName $Setting.UserName -StoredPassword $stored -TypedPassword $TypedPassword `
+        -SiteCode $Prefs['SiteCode'] -SqlServer $Prefs['SQLServer'] -SettingsProblem $Setting.Problem -SettingsLocation 'Options, Connection'
+}
+
+function Save-HygieneSiteDatabasePassword {
+    <#
+    .SYNOPSIS
+        Puts the password in the prefs for the account and the SQL Server that the prefs now hold.
+    .DESCRIPTION
+        The signed-in account removes the stored password. An empty password keeps it.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Changes the prefs table in memory only.')]
+    param([Parameter(Mandatory)][hashtable]$Prefs, $Site, [securestring]$Password)
+    $account = ([string]$Prefs['SiteDatabaseAccount']).Trim()
+    if (-not $account) { return }
+    $kind = Get-SiteDatabaseAccountKind -Value $account
+    if (-not $kind) { return }
+    $key = Get-HygieneSiteDatabaseKey -Site $Site -SiteCode $Prefs['SiteCode']
+    $map = $Prefs['SiteDatabasePasswordsProtected']
+    if (-not $map) { $map = [pscustomobject]@{} }
+    if ($kind -eq 'SignedInAccount') { $map.PSObject.Properties.Remove($key) }
+    elseif ($Password -and $Password.Length -gt 0 -and ([string]$Prefs['SQLServer']).Trim()) {
+        $binding = Get-SiteDatabasePasswordBinding -SiteCode $Prefs['SiteCode'] -Account $kind -UserName $Prefs['SiteDatabaseUserName'] -SqlServer $Prefs['SQLServer']
+        $map | Add-Member -NotePropertyName $key -NotePropertyValue (Protect-SiteDatabasePassword -Password $Password -Binding $binding) -Force
+    }
+    $Prefs['SiteDatabasePasswordsProtected'] = $map
+}
+
+function Resolve-HygieneSqlHold {
+    <#
+    .SYNOPSIS
+        Whether a refresh may try the site database sign-in.
+    .DESCRIPTION
+        HoldKey is the key of the last refused sign-in. A timed refresh does not try the same sign-in again, so that a
+        wrong password cannot lock the account. A refresh that the user starts clears the hold. Key names this
+        sign-in: it changes with the account, the password and the SQL Server.
+    #>
+    [OutputType([pscustomobject])]
+    param([AllowEmptyString()][string]$HoldKey, [AllowEmptyString()][string]$SiteCode, $SignIn, [switch]$Timed)
+    $key = $(if ($SignIn) { ([string]$SiteCode).ToUpperInvariant() + '|' + $SignIn.Key } else { '' })
+    if (-not $Timed) { $HoldKey = '' }
+    return [pscustomobject]@{ HoldKey = $HoldKey; Key = $key; Held = [bool]($HoldKey -and $HoldKey -ceq $key) }
+}
+
 function Read-HygienePreference {
     <#
     .SYNOPSIS
@@ -4677,6 +4827,10 @@ function Read-HygienePreference {
     param([Parameter(Mandatory)][string]$Path, $Site)
     if (-not $Site) { $Site = [pscustomobject]@{ Active = $false } }
     $prefs = Read-SuiteToolPrefs -Path $Path -Defaults (Get-HygienePreferenceDefault) -Site $Site -SiteKeys (Get-HygieneSiteKey)
+    # A file that cannot be read gives the defaults above. For the account that must not mean the signed-in account.
+    $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
+    $prefs.SiteDatabaseAccount = $(if ($database.Problem) { Get-SiteDatabaseUnreadableKind } else { $database.Account })
+    $prefs.SiteDatabaseUserName = $database.UserName
     if (-not $Site -or -not $Site.Active) {
         if (-not $prefs.SiteCode -and $env:SUITE_CM_SITECODE) { $prefs.SiteCode = [string]$env:SUITE_CM_SITECODE }
         if (-not $prefs.SMSProvider -and $env:SUITE_CM_PROVIDER) { $prefs.SMSProvider = [string]$env:SUITE_CM_PROVIDER }
@@ -4693,5 +4847,13 @@ function Save-HygienePreference {
     [OutputType([bool])]
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Prefs, $Site)
     if (-not $Site) { $Site = [pscustomobject]@{ Active = $false } }
+    # An account that was not read does not replace one that the files can give again.
+    if ($Prefs['SiteDatabaseAccount'] -eq (Get-SiteDatabaseUnreadableKind)) {
+        $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
+        if (-not $database.Problem -and $database.Account -and $database.Account -ne (Get-SiteDatabaseUnreadableKind)) {
+            $Prefs['SiteDatabaseAccount'] = $database.Account
+            $Prefs['SiteDatabaseUserName'] = $database.UserName
+        }
+    }
     return (Save-SuiteToolPrefs -Path $Path -Settings $Prefs -Site $Site -SiteKeys (Get-HygieneSiteKey))
 }

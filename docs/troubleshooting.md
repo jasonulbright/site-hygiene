@@ -21,7 +21,7 @@ None.
 | Scan does nothing and the log asks you to open Options. | The site code or the provider is empty. | Set the connection. |
 | `ConfigurationManager module not found`. | The console is not installed on this computer, or `SMS_ADMIN_UI_PATH` does not point to the bin\i386 folder of the console. | Install the console. If it is installed, set `SMS_ADMIN_UI_PATH` to its bin\i386 folder and start the tool again. |
 | `Failed to connect to site`. | The provider name is wrong or not reachable, or the role is missing. | Check the provider, the network and the role. |
-| Client Health and Inactive Devices are empty. | No SQL Server is set. | Set **SQL Server** in **Options > Connection**. |
+| Client Health and Inactive Devices are empty. | No SQL Server is set, or the SQL connection failed. | Set **SQL Server** in **Options > Connection**, and check the log line `SQL connection failed`. |
 | Content is empty. | All content is healthy. The view shows only failed and in-progress content. | None. |
 | **Run Fix** is disabled. | No row is selected, or the finding has guidance only. | Select a row with a fix script. |
 | A finding is gone after a scan. | It is suppressed. | Select **Show Suppressed**. |

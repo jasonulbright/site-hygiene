@@ -22,7 +22,7 @@ Use it to check a site in the morning, to find a failed deployment or distributi
 ## Requirements
 
 - A connection. See [Getting started](../getting-started.md).
-- For **Client Health** and **Inactive Devices**: a SQL Server in **Options > Connection**, the `SqlServer` PowerShell module and read access to the `CM_<site>` database.
+- For **Client Health** and **Inactive Devices**: a SQL Server in **Options > Connection**, and read access to the `CM_<site>` database for the [site database account](options.md#site-database-account). The signed-in account also needs the `SqlServer` PowerShell module.
 
 ## Steps
 
@@ -102,6 +102,7 @@ The interval and the inactivity threshold are on [Options dialog](options.md).
 | The log shows `Refresh failed: Failed to connect to site`. | The provider or the site code is wrong, or the console is missing. | Check [Options dialog](options.md). |
 | Client Health is empty. | No SQL Server is set, or the module is missing. | Set **SQL Server** in Options. |
 | The view is empty. | No refresh has run. | Select **Refresh All**. |
+| The log shows `Not read: the last sign-in of the site database account ... failed.` | The auto-refresh timer does not repeat a refused sign-in. | Check the account and the password in **Options > Connection**, then select **Refresh All**. |
 
 ## Links
 

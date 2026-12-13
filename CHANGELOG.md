@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add the setting Site database account: signed-in, another Windows account or SQL login.
+- Use the account for the Client Health and Inactive Devices views.
+- Store the site database password encrypted for the current Windows user.
+- Refuse the site database connection when the account of the site is not known.
+- Pause the timed site database read after a refused sign-in. Refresh All retries.
+
 ## [2026.12.12.0053] - 2026-12-12
 
 ## 2 changes: error text in UPD-03 and the place of Export Inventory

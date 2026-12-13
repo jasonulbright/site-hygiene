@@ -11,9 +11,12 @@
     function needs an established CM connection. WMI reads run through
     Invoke-CMWmiQuery on the site drive, the provider connection a scan
     uses, so the Live views need no WinRM access to the SMS Provider.
-    The SQL functions need Invoke-Sqlcmd and read access to the site
-    database.
+    The SQL functions need read access to the site database. With the
+    signed-in account they use Invoke-Sqlcmd. With another site database
+    account they use SiteDatabaseSignIn.psm1.
 #>
+Import-Module (Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1') -DisableNameChecking
+
 # The query timeout of the site database reads, in seconds. 0 means no limit. The default is 300 s. The shell sets it from
 # the preference SqlQueryTimeoutSeconds (settings file) when it starts.
 $script:HygieneSqlTimeoutSeconds = 300
@@ -57,24 +60,67 @@ function New-HygieneSqlParameter {
     return $p
 }
 
+# The last failure of a site database read with another account. SignInFailure says that Windows or SQL Server refused
+# the account: the timed refresh then does not try it again.
+$script:HygieneSqlSignInFailed = $false
+
+function Test-HygieneSqlSignInFailed {
+    return [bool]$script:HygieneSqlSignInFailed
+}
+
+function Invoke-HygieneSqlQuery {
+    # One site database read. SignIn is the account from Get-SiteDatabaseSignIn; $null is the signed-in account.
+    param(
+        [Parameter(Mandatory)][string]$SQLServer,
+        [Parameter(Mandatory)][string]$SiteCode,
+        [Parameter(Mandatory)][string]$Query,
+        [bool]$TrustServerCertificate,
+        $SignIn
+    )
+
+    if (-not $SignIn) {
+        $sqlArgs = New-HygieneSqlParameter -SQLServer $SQLServer -SiteCode $SiteCode -Query $Query -TrustServerCertificate $TrustServerCertificate
+        return Invoke-Sqlcmd @sqlArgs
+    }
+    $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+    $builder['Data Source'] = $SQLServer
+    $builder['Initial Catalog'] = "CM_$SiteCode"
+    $builder['Integrated Security'] = $true
+    $builder['Encrypt'] = $true
+    $builder['TrustServerCertificate'] = $TrustServerCertificate
+    $builder['ApplicationIntent'] = 'ReadOnly'
+    $builder['Application Name'] = 'Site Hygiene'
+    $builder['Connect Timeout'] = 30
+    try {
+        Invoke-SiteDatabaseQuery -ConnectionString $builder.ConnectionString -Query $Query -SignIn $SignIn -TimeoutSeconds $script:HygieneSqlTimeoutSeconds
+    }
+    catch {
+        if (Test-SiteDatabaseSignInFailure -Exception $_.Exception) { $script:HygieneSqlSignInFailed = $true }
+        $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $SQLServer -Database "CM_$SiteCode"
+        if (-not $message) { throw }
+        throw (New-Object System.InvalidOperationException -ArgumentList $message, $_.Exception)
+    }
+}
+
 function Test-SQLConnection {
     <#
     .SYNOPSIS
         Tests SQL connectivity to the ConfigMgr site database.
     .DESCRIPTION
-        Returns $true if Invoke-Sqlcmd can reach CM_<SiteCode> on the specified SQL server.
+        Returns $true if CM_<SiteCode> on the specified SQL server answers for the account.
     #>
     param(
         [Parameter(Mandatory)][string]$SQLServer,
         [Parameter(Mandatory)][string]$SiteCode,
-        [bool]$TrustServerCertificate
+        [bool]$TrustServerCertificate,
+        $SignIn
     )
 
     $dbName = "CM_$SiteCode"
+    $script:HygieneSqlSignInFailed = $false
 
     try {
-        $sqlArgs = New-HygieneSqlParameter -SQLServer $SQLServer -SiteCode $SiteCode -Query 'SELECT 1 AS Test' -TrustServerCertificate $TrustServerCertificate
-        $result = Invoke-Sqlcmd @sqlArgs
+        $result = Invoke-HygieneSqlQuery -SQLServer $SQLServer -SiteCode $SiteCode -Query 'SELECT 1 AS Test' -TrustServerCertificate $TrustServerCertificate -SignIn $SignIn
         if ($result.Test -eq 1) {
             Write-Log "SQL connection verified: $SQLServer / $dbName"
             return $true
@@ -83,7 +129,9 @@ function Test-SQLConnection {
     }
     catch {
         Write-Log "SQL connection failed to $SQLServer / $dbName : $_" -Level ERROR -Quiet
-        Write-Log 'SQL connection failed. The log file has the details.' -Level ERROR
+        # With another account the message is written for the user; it holds no password.
+        if ($SignIn) { Write-Log ('SQL connection failed. {0}' -f $_.Exception.Message) -Level ERROR }
+        else { Write-Log 'SQL connection failed. The log file has the details.' -Level ERROR }
         return $false
     }
 }
@@ -666,7 +714,8 @@ function Get-ClientHealthSummary {
     param(
         [Parameter(Mandatory)][string]$SQLServer,
         [Parameter(Mandatory)][string]$SiteCode,
-        [bool]$TrustServerCertificate
+        [bool]$TrustServerCertificate,
+        $SignIn
     )
 
     Write-Log "Querying client health from SQL ($SQLServer)..."
@@ -693,8 +742,7 @@ function Get-ClientHealthSummary {
     ) -join "`r`n"
 
     try {
-        $sqlArgs = New-HygieneSqlParameter -SQLServer $SQLServer -SiteCode $SiteCode -Query $query -TrustServerCertificate $TrustServerCertificate
-        $rows = Invoke-Sqlcmd @sqlArgs
+        $rows = Invoke-HygieneSqlQuery -SQLServer $SQLServer -SiteCode $SiteCode -Query $query -TrustServerCertificate $TrustServerCertificate -SignIn $SignIn
 
         $results = foreach ($r in $rows) {
             $healthVal = [int]$r.LastEvaluationHealthy
@@ -769,7 +817,8 @@ function Get-InactiveDevices {
         [Parameter(Mandatory)][string]$SQLServer,
         [Parameter(Mandatory)][string]$SiteCode,
         [int]$ThresholdDays = 14,
-        [bool]$TrustServerCertificate
+        [bool]$TrustServerCertificate,
+        $SignIn
     )
 
     Write-Log "Querying inactive devices (threshold: $ThresholdDays days)..."
@@ -793,8 +842,7 @@ function Get-InactiveDevices {
     ) -join "`r`n"
 
     try {
-        $sqlArgs = New-HygieneSqlParameter -SQLServer $SQLServer -SiteCode $SiteCode -Query $query -TrustServerCertificate $TrustServerCertificate
-        $rows = Invoke-Sqlcmd @sqlArgs
+        $rows = Invoke-HygieneSqlQuery -SQLServer $SQLServer -SiteCode $SiteCode -Query $query -TrustServerCertificate $TrustServerCertificate -SignIn $SignIn
 
         $results = foreach ($r in $rows) {
             [PSCustomObject]@{

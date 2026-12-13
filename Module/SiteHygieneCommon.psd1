@@ -1,6 +1,6 @@
 @{
     RootModule        = 'SiteHygieneCommon.psm1'
-    NestedModules     = @('SiteHygieneLive.psm1')
+    NestedModules     = @('SiteDatabaseSignIn.psm1', 'SiteHygieneLive.psm1')
     ModuleVersion     = '2026.12.12.0053'
     GUID              = 'e94b7c15-2f6a-4d38-8b0c-51a9d3e6f284'
     Author            = 'Jason Ulbright'
@@ -151,6 +151,15 @@
         'Get-HygieneSitePath'
         'Read-HygienePreference'
         'Save-HygienePreference'
+
+        # Site database account
+        'Get-HygieneSiteDatabaseSetting'
+        'Get-HygieneSiteDatabaseSignIn'
+        'Save-HygieneSiteDatabasePassword'
+        'Resolve-HygieneSqlHold'
+        'Test-HygieneSqlSignInFailed'
+        'Get-SiteDatabaseAccountKind'
+        'Get-SiteDatabaseUserNameProblem'
     )
 
     CmdletsToExport   = @()

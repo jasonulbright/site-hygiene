@@ -25,6 +25,10 @@ None.
 | `Refresh failed: Failed to connect to site <code> (SMS Provider <name>).` | Log | The same, on a refresh. | The same. |
 | `Scan failed: An error occurred. The log file has the details.` and the same text for a refresh or a fix | Log | A query raised an error. The window shows no error text. The log file has the full text. | Open the log file in the `Logs` folder. |
 | `<Area> failed. The log file has the details.`, for example `Client health SQL query failed. The log file has the details.` | Log | One read or one check failed. The scan or the refresh goes on. | Open the log file in the `Logs` folder. The file has the full error text. |
+| `SQL connection failed. No password is stored for ... on SQL Server <server>.` | Log | The account, the user name or the SQL Server changed, or another Windows user saved the password. | Enter the password in **Options > Connection**. |
+| `SQL connection failed. SQL Server <server> saw the account ..., not the Windows account ...` | Log | Windows did not use the other account. | Check the user name, the password and the SQL Server name, or use a SQL Server login. |
+| `SQL connection failed. The sign-in of the Windows account ... failed.` or `SQL Server on <server> denied the SQL Server login ...` | Log | The user name or the password is wrong, or SQL Server does not admit the account. | Correct the account. Then select **Refresh All**. |
+| `Not read: the last sign-in of the site database account ... failed.` | Log | The auto-refresh timer does not repeat a refused sign-in. | Check the account, then select **Refresh All**. |
 | `Scan failed.` and `Refresh failed.` | Status bar | See the log line before. | Review the log. |
 | `Select at least one scan area.` | Message box `Scan Scope` | Every area is cleared. | Select an area. |
 | `The pause must be a whole number of milliseconds from 0 to 60000.` | Message box `Scan` | The pause is not a number in range. | Type a whole number from 0 to 60000. |

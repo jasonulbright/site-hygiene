@@ -30,12 +30,40 @@ Select **Options** in the sidebar. The dialog opens on the **Connection** page. 
 | **SMS Provider FQDN** | The server that has the SMS Provider role. The tool uses it for the provider connection of the console module. |
 | **SQL Server (Optional)** | The instance that hosts `CM_<site>`: `FQDN` or `FQDN\Instance`. Blank skips Client Health and Inactive Devices. |
 | **Trust the SQL Server Certificate** | On by default. The connection stays encrypted, but the server certificate is not validated. Clear it when this computer trusts the certificate. |
+| **Site database account** | The account of the site database connection: **Signed-in Windows account** (default), **Another Windows account** or **SQL Server login**. See [Site database account](#site-database-account). |
+| **User name** | `DOMAIN\user` or `user@domain` for another Windows account, or the name of the SQL Server login. |
+| **Password** | The password of that account. Leave it empty to keep the saved password. |
 
 ![The Connection page with values](../images/options-connection.png)
 
-### Sites
+### Site database account
 
-The AppPackager Suite launcher chooses the site. Site Hygiene keeps its data for each site in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\site-hygiene`, for example `sites\AB1\tools\site-hygiene` and `sites\CD2\tools\site-hygiene`. The folder holds the last scan, the suppressions, the metrics history, the reports and the values of **Site Code**, **SMS Provider FQDN** and **SQL Server (Optional)**. The theme and the window place are not site data and stay beside the script.
+Only the SQL connection of **Client Health** and **Inactive Devices** uses this account. The scan and the other Live views use the signed-in account. The account needs `db_datareader` on `CM_<site>`.
+
+**The computer account.** There is no separate choice for the computer account. Windows presents the computer account to a SQL Server on another computer only when the tool runs as the local system or the network service account. In that case, select **Signed-in Windows account** and give `db_datareader` to `DOMAIN\COMPUTER$`. A tool that you start on your desktop never uses the computer account.
+
+**Another Windows account.**
+
+- Windows does not check the password before the connection. A wrong password counts toward the account lockout of the domain.
+- The tool asks SQL Server which account it authorizes. When SQL Server saw the signed-in account, the tool reads nothing and says so.
+- The tool compiles a small piece of code with `Add-Type` for the Windows sign-in. Application control must allow that.
+
+**SQL Server login.** SQL Server must permit SQL Server authentication (mixed mode). The tool does not change SQL Server.
+
+**The password.**
+
+- Windows encrypts the password with DPAPI for the current Windows user. `SiteHygiene.prefs.json` holds only the encrypted value.
+- The password is never in plain text in a file, in the log, in a script or on a command line.
+- A stored password is for one site, one account, one user name and one SQL Server. After a change of one of them, enter the password again.
+- Select **Signed-in Windows account** and select **OK** to delete the password.
+
+**Failed sign-in.** After a refused sign-in, the auto-refresh timer does not try the sign-in again. The other Live views still refresh. Select **Refresh All** to try again, or change the account or the password.
+
+**Settings that the tool cannot read.** The tool never uses the signed-in account in place of another account. It reads nothing from the site database when a preferences file is damaged or locked, when it names an account kind that this version does not know, or when no password is stored for the account and the SQL Server. Correct the file, or select the **Site database account** again and select **OK**.
+
+## Sites
+
+The AppPackager Suite launcher chooses the site. Site Hygiene keeps its data for each site in `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\site-hygiene`, for example `sites\AB1\tools\site-hygiene` and `sites\CD2\tools\site-hygiene`. The folder holds the last scan, the suppressions, the metrics history, the reports and the values of **Site Code**, **SMS Provider FQDN**, **SQL Server (Optional)**, **Site database account** and **User name**. The theme and the window place are not site data and stay beside the script.
 
 1. Choose the site in the launcher.
 2. Start Site Hygiene. The **Site Code** field shows the site and is read-only. Its tooltip is `Change the site in the AppPackager Suite launcher, then restart this tool.`
