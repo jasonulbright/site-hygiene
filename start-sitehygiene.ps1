@@ -2178,13 +2178,13 @@ function Show-OptionsDialog {
                 <TextBox x:Name="txtSqlServer" ToolTip="Enter the SQL Server of the site database, or leave empty to skip SQL views." FontSize="12" Padding="6,4,6,4"
                          Controls:TextBoxHelper.Watermark="cm01.contoso.com (blank to skip SQL views)"/>
                 <TextBlock Style="{StaticResource OptHint}" Text="The SQL Server instance that hosts the site database CM_&lt;site&gt;. Use the FQDN or FQDN\InstanceName. Leave the box empty to skip the Client Health and Inactive Devices views."/>
-                <TextBlock Style="{StaticResource OptLabel}" Text="Site database account"/>
+                <TextBlock Style="{StaticResource OptLabel}" Text="Site Database Account"/>
                 <ComboBox x:Name="cboSqlAccount" ToolTip="Select the account of the site database connection. It needs db_datareader on the database." FontSize="12" Width="240" HorizontalAlignment="Left">
-                    <ComboBoxItem Content="Signed-in Windows account" Tag="SignedInAccount"/>
-                    <ComboBoxItem Content="Another Windows account" Tag="WindowsAccount"/>
-                    <ComboBoxItem Content="SQL Server login" Tag="SqlLogin"/>
+                    <ComboBoxItem Content="Signed-in Windows Account" Tag="SignedInAccount"/>
+                    <ComboBoxItem Content="Another Windows Account" Tag="WindowsAccount"/>
+                    <ComboBoxItem Content="SQL Server Login" Tag="SqlLogin"/>
                 </ComboBox>
-                <TextBlock Style="{StaticResource OptLabel}" Text="User name"/>
+                <TextBlock Style="{StaticResource OptLabel}" Text="User Name"/>
                 <TextBox x:Name="txtSqlUser" ToolTip="Enter DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login." FontSize="12" Padding="6,4,6,4" MaxLength="256"/>
                 <TextBlock Style="{StaticResource OptLabel}" Text="Password"/>
                 <PasswordBox x:Name="pwdSqlPassword" ToolTip="Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password." FontSize="12" Padding="6,4,6,4"/>
@@ -2400,7 +2400,7 @@ function Show-OptionsDialog {
             if (-not $problem -and $account -eq 'SqlLogin' -and $typed.Length -gt 128) { $problem = 'A SQL Server password has at most 128 characters.' }
             if ($problem) {
                 & $showPane 'Connection'
-                [void][System.Windows.MessageBox]::Show($dlg, $problem, 'Site database account')
+                [void][System.Windows.MessageBox]::Show($dlg, $problem, 'Site Database Account')
                 return
             }
         }

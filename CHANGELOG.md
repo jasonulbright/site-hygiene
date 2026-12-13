@@ -4,7 +4,7 @@
 
 ### Added
 
-- Add the setting Site database account: signed-in, another Windows account or SQL login.
+- Add the setting Site Database Account: signed-in, another Windows account or SQL login.
 - Use the account for the Client Health and Inactive Devices views.
 - Store the site database password encrypted for the current Windows user.
 - Refuse the site database connection when the account of the site is not known.

@@ -63,6 +63,8 @@ function New-HygieneSqlParameter {
 # The last failure of a site database read with another account. SignInFailure says that Windows or SQL Server refused
 # the account: the timed refresh then does not try it again.
 $script:HygieneSqlSignInFailed = $false
+# The text of the last failure with another account that is written for the user. It holds no password.
+$script:HygieneSqlFailureText = ''
 
 function Test-HygieneSqlSignInFailed {
     return [bool]$script:HygieneSqlSignInFailed
@@ -98,6 +100,7 @@ function Invoke-HygieneSqlQuery {
         if (Test-SiteDatabaseSignInFailure -Exception $_.Exception) { $script:HygieneSqlSignInFailed = $true }
         $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $SQLServer -Database "CM_$SiteCode"
         if (-not $message) { throw }
+        $script:HygieneSqlFailureText = $message
         throw (New-Object System.InvalidOperationException -ArgumentList $message, $_.Exception)
     }
 }
@@ -118,6 +121,7 @@ function Test-SQLConnection {
 
     $dbName = "CM_$SiteCode"
     $script:HygieneSqlSignInFailed = $false
+    $script:HygieneSqlFailureText = ''
 
     try {
         $result = Invoke-HygieneSqlQuery -SQLServer $SQLServer -SiteCode $SiteCode -Query 'SELECT 1 AS Test' -TrustServerCertificate $TrustServerCertificate -SignIn $SignIn
@@ -129,8 +133,7 @@ function Test-SQLConnection {
     }
     catch {
         Write-Log "SQL connection failed to $SQLServer / $dbName : $_" -Level ERROR -Quiet
-        # With another account the message is written for the user; it holds no password.
-        if ($SignIn) { Write-Log ('SQL connection failed. {0}' -f $_.Exception.Message) -Level ERROR }
+        if ($script:HygieneSqlFailureText) { Write-Log ('SQL connection failed. {0}' -f $script:HygieneSqlFailureText) -Level ERROR }
         else { Write-Log 'SQL connection failed. The log file has the details.' -Level ERROR }
         return $false
     }

@@ -48,7 +48,7 @@ The [user guide](docs/index.md) walks every view, dialog and setting with images
 - Optional: the `SqlServer` PowerShell module (`Invoke-Sqlcmd`) and read
   access to the `CM_<site>` database for the Client Health and Inactive
   Devices views. Leave SQL Server blank in Options to skip them.
-  **Site database account** in Options selects the signed-in account,
+  **Site Database Account** in Options selects the signed-in account,
   another Windows account or a SQL Server login for that connection.
   **Trust the SQL Server Certificate** is on by default: the connection
   stays encrypted, but the server certificate is not validated. Clear it

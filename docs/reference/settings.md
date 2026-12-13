@@ -22,8 +22,8 @@ None.
 | `SMSProvider` | **SMS Provider FQDN** | Empty. |
 | `SQLServer` | **SQL Server (Optional)** | Empty. |
 | `SqlTrustServerCertificate` | **Trust the SQL Server Certificate** | `true`. |
-| `SiteDatabaseAccount` | **Site database account**: `SignedInAccount`, `WindowsAccount` or `SqlLogin` | Empty, which is the signed-in account. |
-| `SiteDatabaseUserName` | **User name** | Empty. |
+| `SiteDatabaseAccount` | **Site Database Account**: `SignedInAccount`, `WindowsAccount` or `SqlLogin` | Empty, which is the signed-in account. |
+| `SiteDatabaseUserName` | **User Name** | Empty. |
 | `SiteDatabasePasswordsProtected` | **Password**, encrypted with DPAPI for the Windows user, by site. Only in `SiteHygiene.prefs.json`. | Empty. |
 | `ScanScopes` | The areas of **Options > Scan** | All areas. |
 | `ProviderPacingMs` | **Pause Between Provider Calls** | `0`. |
