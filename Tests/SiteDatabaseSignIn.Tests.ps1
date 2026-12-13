@@ -4,11 +4,6 @@
 # No SQL Server and no site: the prefs files are in temp folders.
 
 BeforeDiscovery {
-    # DPAPI has no user key in some remote sessions; the tests that store a password need it.
-    Add-Type -AssemblyName System.Security
-    $script:NoDpapi = $false
-    try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
-    catch { $script:NoDpapi = $true }
     $script:Damaged = @(
         @{ Name = 'a damaged global prefs file'; Damage = 'global' }
         @{ Name = 'a damaged prefs file of the site'; Damage = 'site' }
@@ -18,6 +13,14 @@ BeforeDiscovery {
 }
 
 BeforeAll {
+    Add-Type -AssemblyName System.Security
+    # A network logon, for example a remote session, can have no DPAPI user key. Each test that protects a password
+    # asks when it runs: the answer can change during a long run.
+    function script:Skip-WithoutDpapi {
+        try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
+        catch { Set-ItResult -Skipped -Because ('DPAPI cannot protect in this session: ' + $_.Exception.GetBaseException().Message) }
+    }
+
     . "$PSScriptRoot\TestHelpers.ps1"
     Import-AppModule
     Import-Module (Join-Path $script:AppRoot 'Module\SiteDatabaseSignIn.psm1') -Force -DisableNameChecking -Global
@@ -47,7 +50,9 @@ BeforeAll {
         $prefs.SiteDatabaseAccount = $Account
         $prefs.SiteDatabaseUserName = $UserName
         Save-HygieneSiteDatabasePassword -Prefs $prefs -Site $Fixture.Site -Password $Password
-        [void](Save-HygienePreference -Path $Fixture.Path -Prefs $prefs -Site $Fixture.Site)
+        $key = ''
+        if ($Password -or $Account -eq 'SignedInAccount') { $key = Get-HygieneSiteDatabaseKey -Site $Fixture.Site -SiteCode $prefs.SiteCode }
+        [void](Save-HygienePreference -Path $Fixture.Path -Prefs $prefs -Site $Fixture.Site -DatabaseChanged -PasswordKey $key)
     }
     function script:Get-TestSignIn {
         param($Fixture)
@@ -67,7 +72,8 @@ Describe 'The account in the prefs files' {
         Get-TestSignIn -Fixture $script:Fx | Should -BeNullOrEmpty
     }
 
-    It 'stores the account with the site and the password only in the global file, without plain text' -Skip:$script:NoDpapi {
+    It 'stores the account with the site and the password only in the global file, without plain text' {
+        Skip-WithoutDpapi
         Save-TestAccount -Fixture $script:Fx -Password $script:Secret.Secure
 
         $global = Get-Content -LiteralPath $script:Fx.Path -Raw
@@ -81,13 +87,15 @@ Describe 'The account in the prefs files' {
         $signIn.Account | Should -BeExactly 'WindowsAccount'
     }
 
-    It 'does not use the password for another SQL Server' -Skip:$script:NoDpapi {
+    It 'does not use the password for another SQL Server' {
+        Skip-WithoutDpapi
         Save-TestAccount -Fixture $script:Fx -Password $script:Secret.Secure
         Save-TestAccount -Fixture $script:Fx -SqlServer 'sql02.example.com'
         (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -BeLike '*No password is stored*'
     }
 
-    It 'removes the password when the signed-in account is saved' -Skip:$script:NoDpapi {
+    It 'removes the password when the signed-in account is saved' {
+        Skip-WithoutDpapi
         Save-TestAccount -Fixture $script:Fx -Password $script:Secret.Secure
         Save-TestAccount -Fixture $script:Fx -Account 'SignedInAccount' -UserName ''
         Get-TestSignIn -Fixture $script:Fx | Should -BeNullOrEmpty
@@ -182,5 +190,113 @@ Describe 'Resolve-HygieneSqlHold' {
 
     It 'never holds the signed-in account' {
         (Resolve-HygieneSqlHold -HoldKey $script:Refused -SiteCode 'AB1' -SignIn $null -Timed).Held | Should -BeFalse
+    }
+}
+
+Describe 'A save of a second window (<Layout>)' -ForEach @(@{ Layout = 'with a site folder' }, @{ Layout = 'without a site folder' }) {
+    BeforeAll {
+        # What another window left in the files: the account, and the protected password of each site.
+        function script:Set-OtherWindowSave {
+            param($Fixture, [string]$Account, [string]$UserName, [hashtable]$Passwords = @{})
+            $global = Get-Content -LiteralPath $Fixture.Path -Raw | ConvertFrom-Json
+            $global | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$Passwords) -Force
+            $holder = $global
+            if ($Fixture.Site.Active) { $holder = Get-Content -LiteralPath $Fixture.SitePath -Raw | ConvertFrom-Json }
+            $holder | Add-Member -NotePropertyName SiteDatabaseAccount -NotePropertyValue $Account -Force
+            $holder | Add-Member -NotePropertyName SiteDatabaseUserName -NotePropertyValue $UserName -Force
+            $global | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Fixture.Path -Encoding UTF8
+            if ($Fixture.Site.Active) { $holder | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Fixture.SitePath -Encoding UTF8 }
+        }
+        function script:Get-StoredMap { (Get-Content -LiteralPath $script:Fx.Path -Raw | ConvertFrom-Json).SiteDatabasePasswordsProtected }
+        function script:Read-TestPrefs { Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site }
+        function script:Get-TestSetting { Get-HygieneSiteDatabaseSetting -Path $script:Fx.Path -Site $script:Fx.Site }
+    }
+    BeforeEach {
+        $script:Fx = New-Fixture
+        if ($Layout -eq 'without a site folder') { $script:Fx.Site = [pscustomobject]@{ Active = $false } }
+        Save-TestAccount -Fixture $script:Fx -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'keeps the account and the passwords that the other window saved' {
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SignedInAccount' -UserName '' -Passwords @{ AB1 = 'old' }
+        $first = Read-TestPrefs
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'new'; CD2 = 'other' }
+
+        $first.DarkMode = $false
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site)
+
+        (Get-TestSetting).Account | Should -BeExactly 'SqlLogin'
+        (Get-TestSetting).UserName | Should -BeExactly 'reader'
+        (Get-StoredMap).AB1 | Should -BeExactly 'new'
+        (Get-StoredMap).CD2 | Should -BeExactly 'other'
+    }
+
+    It 'changes only the password entry of its own site when its password changed' {
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old' }
+        $first = Read-TestPrefs
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old'; CD2 = 'other' }
+
+        $first.SiteCode = 'AB1'
+        $first.SiteDatabaseAccount = 'SignedInAccount'
+        $first.SiteDatabaseUserName = ''
+        Save-HygieneSiteDatabasePassword -Prefs $first -Site $script:Fx.Site
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site -DatabaseChanged -PasswordKey 'AB1')
+
+        (Get-TestSetting).Account | Should -BeExactly 'SignedInAccount'
+        (Get-StoredMap).PSObject.Properties['AB1'] | Should -BeNullOrEmpty
+        (Get-StoredMap).CD2 | Should -BeExactly 'other'
+    }
+
+    It 'does not write the signed-in account while the file that holds the account cannot be read' {
+        $first = Read-TestPrefs
+        $damaged = $(if ($script:Fx.Site.Active) { $script:Fx.SitePath } else { $script:Fx.Path })
+        Set-Content -LiteralPath $damaged -Value '{ broken'
+
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site)
+
+        (Get-Content -LiteralPath $damaged -Raw | ConvertFrom-Json).SiteDatabaseAccount | Should -BeExactly 'Unreadable'
+    }
+
+    It 'does not give the signed-in account after a save while the global prefs file is damaged' {
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader'
+        $first = Read-TestPrefs
+        Set-Content -LiteralPath $script:Fx.Path -Value '{ broken'
+
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site)
+
+        (Get-TestSetting).Account | Should -Not -BeIn '', 'SignedInAccount'
+    }
+}
+
+Describe 'Cancel of a refresh' {
+    BeforeAll {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:AppRoot 'start-sitehygiene.ps1'), [ref]$tokens, [ref]$errors)
+        $call = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text.StartsWith('$btnCancelScan.Add_Click(') }, $true)
+        $body = $call.Arguments[0].ScriptBlock.EndBlock.Extent.Text
+        $script:CancelClick = [scriptblock]::Create($body)
+        function script:Reset-BgConnection { $script:BgState = $null }
+        function script:Add-LogLine { param($Text) }
+        function script:Set-StatusText { param($Text) }
+        function script:Start-AutoRefreshIfEnabled { }
+    }
+    BeforeEach {
+        $script:BgPowerShell = [pscustomobject]@{}
+        $script:BgKind = 'Refresh'
+        $script:SqlSignInKey = 'AB1|key'
+        $script:SqlHoldKey = ''
+    }
+
+    It 'keeps the hold after a refused sign-in, so that the timer does not repeat it' {
+        $script:BgState = @{ SqlSignInFailed = $true }
+        & $script:CancelClick
+        $script:SqlHoldKey | Should -BeExactly 'AB1|key'
+    }
+
+    It 'sets no hold when the sign-in did not fail' {
+        $script:BgState = @{ SqlSignInFailed = $false }
+        & $script:CancelClick
+        $script:SqlHoldKey | Should -BeExactly ''
     }
 }

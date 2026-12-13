@@ -4842,18 +4842,44 @@ function Save-HygienePreference {
     <#
     .SYNOPSIS
         Saves the prefs: the site keys to the site, the other keys to the prefs file beside the script.
+    .DESCRIPTION
+        A second window can save while this one is open. The site database account, the user name and the passwords
+        come from the files as they are now, unless -DatabaseChanged says that the user changed them in this window.
+        -PasswordKey then names the one password entry that this save writes or removes.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes the tool prefs files.')]
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Prefs, $Site)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Prefs, $Site, [switch]$DatabaseChanged, [string]$PasswordKey)
     if (-not $Site) { $Site = [pscustomobject]@{ Active = $false } }
-    # An account that was not read does not replace one that the files can give again.
-    if ($Prefs['SiteDatabaseAccount'] -eq (Get-SiteDatabaseUnreadableKind)) {
+    if (-not $DatabaseChanged) {
         $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
-        if (-not $database.Problem -and $database.Account -and $database.Account -ne (Get-SiteDatabaseUnreadableKind)) {
+        if ($database.Problem) {
+            # A readable file of the site keeps its own account. Else the account is not known.
+            $database = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' }
+            if ($Site.Active) {
+                $siteFile = Get-HygienePrefsFileState -Path (Join-Path $Site.ToolFolder 'prefs.json')
+                if (-not $siteFile.Problem -and $null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) {
+                    $database = [pscustomobject]@{ Account = [string]$siteFile.Data.SiteDatabaseAccount; UserName = [string]$siteFile.Data.SiteDatabaseUserName }
+                }
+            }
+        }
+        # Files that name no account leave the value in memory: it can only be stricter than the signed-in account.
+        if ($database.Account) {
             $Prefs['SiteDatabaseAccount'] = $database.Account
             $Prefs['SiteDatabaseUserName'] = $database.UserName
         }
+    }
+    $file = Get-HygienePrefsFileState -Path $Path
+    if (-not $file.Problem -and $null -ne $file.Data) {
+        $map = [pscustomobject]@{}
+        if ($file.Data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $file.Data.SiteDatabasePasswordsProtected) { $map = $file.Data.SiteDatabasePasswordsProtected }
+        if ($DatabaseChanged -and $PasswordKey) {
+            $entry = $null
+            if ($Prefs['SiteDatabasePasswordsProtected']) { $entry = $Prefs['SiteDatabasePasswordsProtected'].PSObject.Properties[$PasswordKey] }
+            if ($entry) { $map | Add-Member -NotePropertyName $PasswordKey -NotePropertyValue $entry.Value -Force }
+            else { $map.PSObject.Properties.Remove($PasswordKey) }
+        }
+        $Prefs['SiteDatabasePasswordsProtected'] = $map
     }
     return (Save-SuiteToolPrefs -Path $Path -Settings $Prefs -Site $Site -SiteKeys (Get-HygieneSiteKey))
 }

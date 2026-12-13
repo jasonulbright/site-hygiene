@@ -154,6 +154,7 @@
 
         # Site database account
         'Get-HygieneSiteDatabaseSetting'
+        'Get-HygieneSiteDatabaseKey'
         'Get-HygieneSiteDatabaseSignIn'
         'Save-HygieneSiteDatabasePassword'
         'Resolve-HygieneSqlHold'

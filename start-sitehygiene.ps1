@@ -105,8 +105,8 @@ function Get-ShPreferences {
 }
 function Save-ShPreferences {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Writes the full preferences hashtable by design.')]
-    param([Parameter(Mandatory)][hashtable]$Prefs)
-    if (-not (Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site)) { try { Write-Log 'The settings were not saved completely. The next save tries again.' -Level WARN -Quiet } catch { $null = $_ } }
+    param([Parameter(Mandatory)][hashtable]$Prefs, [switch]$DatabaseChanged, [string]$PasswordKey)
+    if (-not (Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site -DatabaseChanged:$DatabaseChanged -PasswordKey $PasswordKey)) { try { Write-Log 'The settings were not saved completely. The next save tries again.' -Level WARN -Quiet } catch { $null = $_ } }
 }
 $global:Prefs = Get-ShPreferences
 
@@ -1058,6 +1058,8 @@ $btnScan.Add_Click({ Invoke-Scan })
 $btnCancelScan.Add_Click({
     if (-not $script:BgPowerShell) { return }
     $kind = $script:BgKind
+    # A refused sign-in stays held: the next timed refresh must not repeat it.
+    if ($kind -eq 'Refresh' -and $script:BgState -and $script:BgState.SqlSignInFailed) { $script:SqlHoldKey = $script:SqlSignInKey }
     # The stop lands when the in-flight provider call returns; the runspace
     # is discarded so the next operation never queues behind a stuck pipeline.
     Reset-BgConnection
@@ -2417,17 +2419,21 @@ function Show-OptionsDialog {
         $global:Prefs.SMSProvider = $newProvider
         $global:Prefs.SQLServer   = $newSql
         $global:Prefs.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
-        if ($account) {
-            $changed = $changed -or ($account -ne [string]$global:Prefs['SiteDatabaseAccount']) -or ($sqlUser -ne [string]$global:Prefs['SiteDatabaseUserName']) -or ($typed.Length -gt 0)
+        # Only a change in this dialog writes the account: another window can have saved since this one read it.
+        $databaseChanged = [bool]($account -and ($account -cne [string]$loadedKind -or $sqlUser -cne ([string]$database.UserName).Trim() -or $typed.Length -gt 0))
+        $passwordKey = ''
+        if ($databaseChanged) {
+            $changed = $true
             $global:Prefs['SiteDatabaseAccount']  = $account
             $global:Prefs['SiteDatabaseUserName'] = $sqlUser
             Save-HygieneSiteDatabasePassword -Prefs $global:Prefs -Site $script:Site -Password $typed
+            if ($typed.Length -gt 0 -or $account -eq 'SignedInAccount') { $passwordKey = Get-HygieneSiteDatabaseKey -Site $script:Site -SiteCode $global:Prefs.SiteCode }
         }
         $global:Prefs.AutoRefreshMinutes    = $(if ($cboRefreshInterval.SelectedItem) { [int]([string]$cboRefreshInterval.SelectedItem.Content) } else { 15 })
         $global:Prefs.InactiveThresholdDays = $(if ($cboInactiveDays.SelectedItem)    { [int]([string]$cboInactiveDays.SelectedItem.Content) }    else { 14 })
         $global:Prefs.AlertsEnabled         = [bool]$chkAlertsEnabled.IsChecked
         $global:Prefs.AlertCompliancePct    = $(if ($cboAlertCompliance.SelectedItem) { [int]([string]$cboAlertCompliance.SelectedItem.Content) } else { 80 })
-        Save-ShPreferences -Prefs $global:Prefs
+        Save-ShPreferences -Prefs $global:Prefs -DatabaseChanged:$databaseChanged -PasswordKey $passwordKey
         Sync-FooterSite
         Add-LogLine ('Options saved: site={0} provider={1} sql={2} pacing={3}ms interval={4}m threshold={5}d' -f $newSite, $newProvider, $(if ($newSql) { $newSql } else { '(none)' }), $pacing, $global:Prefs.AutoRefreshMinutes, $global:Prefs.InactiveThresholdDays)
         # The background runspace caches the prior connection; a changed
