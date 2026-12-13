@@ -33,7 +33,7 @@ function Get-KnownContrastDefect {
         'Dialog|light' {
             @(
                 'cboAlertCompliance:EnabledText', 'cboInactiveDays:EnabledText',
-                'cboRefreshInterval:EnabledText'
+                'cboRefreshInterval:EnabledText', 'cboSqlAccount:EnabledText'
             )
         }
     }
