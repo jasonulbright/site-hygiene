@@ -59,7 +59,7 @@ Only the SQL connection of **Client Health** and **Inactive Devices** uses this 
 
 **Failed sign-in.** After a refused sign-in, the auto-refresh timer does not try the sign-in again. The other Live views still refresh. Select **Refresh All** to try again, or change the account or the password.
 
-**Settings that the tool cannot read.** The tool never uses the signed-in account in place of another account. It reads nothing from the site database when a preferences file is damaged or locked, when it names an account kind that this version does not know, or when no password is stored for the account and the SQL Server. Correct the file, or select the **Site Database Account** again and select **OK**.
+**Settings that the tool cannot read.** The tool never uses the signed-in account in place of another account. It reads nothing from the site database when a preferences file is damaged or locked, when it names an account kind that this version does not know, or when no password is stored for the account and the SQL Server. The same applies when a password is stored for the site and the preferences name no account. Correct the file, or select the **Site Database Account** again and select **OK**.
 
 ## Sites
 

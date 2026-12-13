@@ -105,8 +105,10 @@ function Get-ShPreferences {
 }
 function Save-ShPreferences {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Writes the full preferences hashtable by design.')]
-    param([Parameter(Mandatory)][hashtable]$Prefs, [switch]$DatabaseChanged, [string]$PasswordKey)
-    if (-not (Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site -DatabaseChanged:$DatabaseChanged -PasswordKey $PasswordKey)) { try { Write-Log 'The settings were not saved completely. The next save tries again.' -Level WARN -Quiet } catch { $null = $_ } }
+    param([Parameter(Mandatory)][hashtable]$Prefs, [switch]$DatabaseChanged, [string]$EntryName)
+    $saved = Save-HygienePreference -Path $global:PrefsPath -Prefs $Prefs -Site $script:Site -DatabaseChanged:$DatabaseChanged -EntryName $EntryName
+    if (-not $saved) { try { Write-Log 'The settings were not saved completely. The next save tries again.' -Level WARN -Quiet } catch { $null = $_ } }
+    return $saved
 }
 $global:Prefs = Get-ShPreferences
 
@@ -290,7 +292,7 @@ $toggleTheme.Add_Toggled({
     if ($isDark) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Dark.Steel'); $txtThemeLabel.Text = 'Dark Theme' }
     else         { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, 'Light.Blue'); $txtThemeLabel.Text = 'Light Theme' }
     $global:Prefs['DarkMode'] = $isDark
-    Save-ShPreferences -Prefs $global:Prefs
+    $null = Save-ShPreferences -Prefs $global:Prefs
     Update-SidebarButtonTheme
     Set-ButtonTheme
     Update-TitleBarBrushes
@@ -751,11 +753,13 @@ function Dispose-BgWork {
 function Reset-BgConnection {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Discards the cached background connection.')]
     param()
+    # A refresh that ends here after a refused sign-in keeps the hold, so the timer does not try the same password
+    # again. Read the kind of the work before the teardown clears it.
+    $refused = $script:BgKind -eq 'Refresh' -and $script:BgState -and $script:BgState.SqlSignInFailed
     Dispose-BgWork
     Close-SuiteBgRunspace -Runspace $script:BgRunspace
     $script:BgRunspace = $null
-    # A refresh that ends here after a refused sign-in keeps the hold, so the timer does not try the same password again.
-    if ($script:BgKind -eq 'Refresh' -and $script:BgState -and $script:BgState.SqlSignInFailed) { $script:SqlHoldKey = $script:SqlSignInKey }
+    if ($refused) { $script:SqlHoldKey = $script:SqlSignInKey }
     $script:BgState = $null
     $script:LiveConnected = $false
     $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
@@ -2339,7 +2343,20 @@ function Show-OptionsDialog {
     foreach ($item in $cboSqlAccount.Items) { if ($loadedKind -and [string]$item.Tag -ceq $loadedKind) { $cboSqlAccount.SelectedItem = $item } }
     $txtSqlUser.Text = [string]$database.UserName
     $stored = Get-HygieneSiteDatabaseSignIn -Prefs $global:Prefs -Path $global:PrefsPath -Site $script:Site -Setting $database
-    if ($stored -and -not $stored.Refusal) { $txtSqlPasswordSaved.Visibility = [System.Windows.Visibility]::Visible }
+    $noticeLoaded = @{ Fits = [bool]($stored -and -not $stored.Refusal); Account = [string]$loadedKind; UserName = ([string]$database.UserName).Trim()
+        SqlServer = ([string]$global:Prefs.SQLServer).Trim(); SiteCode = ([string]$global:Prefs.SiteCode).Trim() }
+    if ($noticeLoaded.Fits) { $txtSqlPasswordSaved.Visibility = [System.Windows.Visibility]::Visible }
+    # The notice shows only while the boxes name what the stored password is bound to.
+    $noticeChanged = {
+        $same = $noticeLoaded.Fits -and $cboSqlAccount.SelectedItem -and [string]$cboSqlAccount.SelectedItem.Tag -ceq $noticeLoaded.Account -and
+            ([string]$txtSqlUser.Text).Trim() -ieq $noticeLoaded.UserName -and ([string]$txtSqlServer.Text).Trim() -ieq $noticeLoaded.SqlServer -and
+            ([string]$txtSiteCode.Text).Trim() -ieq $noticeLoaded.SiteCode
+        $txtSqlPasswordSaved.Visibility = $(if ($same) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed })
+    }
+    $cboSqlAccount.Add_SelectionChanged($noticeChanged)
+    $txtSqlUser.Add_TextChanged($noticeChanged)
+    $txtSqlServer.Add_TextChanged($noticeChanged)
+    $txtSiteCode.Add_TextChanged($noticeChanged)
     # The user name and the password are for another account only.
     $accountChanged = {
         $other = [bool]($cboSqlAccount.SelectedItem -and [string]$cboSqlAccount.SelectedItem.Tag -ne 'SignedInAccount')
@@ -2421,26 +2438,31 @@ function Show-OptionsDialog {
         $global:Prefs.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
         # Only a change in this dialog writes the account: another window can have saved since this one read it.
         $databaseChanged = [bool]($account -and ($account -cne [string]$loadedKind -or $sqlUser -cne ([string]$database.UserName).Trim() -or $typed.Length -gt 0))
-        $passwordKey = ''
+        $entryName = ''
         if ($databaseChanged) {
             $changed = $true
             $global:Prefs['SiteDatabaseAccount']  = $account
             $global:Prefs['SiteDatabaseUserName'] = $sqlUser
             Save-HygieneSiteDatabasePassword -Prefs $global:Prefs -Site $script:Site -Password $typed
-            if ($typed.Length -gt 0 -or $account -eq 'SignedInAccount') { $passwordKey = Get-HygieneSiteDatabaseKey -Site $script:Site -SiteCode $global:Prefs.SiteCode }
+            if ($typed.Length -gt 0 -or $account -eq 'SignedInAccount') { $entryName = Get-HygieneSiteDatabaseKey -Site $script:Site -SiteCode $global:Prefs.SiteCode }
         }
         $global:Prefs.AutoRefreshMinutes    = $(if ($cboRefreshInterval.SelectedItem) { [int]([string]$cboRefreshInterval.SelectedItem.Content) } else { 15 })
         $global:Prefs.InactiveThresholdDays = $(if ($cboInactiveDays.SelectedItem)    { [int]([string]$cboInactiveDays.SelectedItem.Content) }    else { 14 })
         $global:Prefs.AlertsEnabled         = [bool]$chkAlertsEnabled.IsChecked
         $global:Prefs.AlertCompliancePct    = $(if ($cboAlertCompliance.SelectedItem) { [int]([string]$cboAlertCompliance.SelectedItem.Content) } else { 80 })
-        Save-ShPreferences -Prefs $global:Prefs -DatabaseChanged:$databaseChanged -PasswordKey $passwordKey
+        $saved = Save-ShPreferences -Prefs $global:Prefs -DatabaseChanged:$databaseChanged -EntryName $entryName
         Sync-FooterSite
-        Add-LogLine ('Options saved: site={0} provider={1} sql={2} pacing={3}ms interval={4}m threshold={5}d' -f $newSite, $newProvider, $(if ($newSql) { $newSql } else { '(none)' }), $pacing, $global:Prefs.AutoRefreshMinutes, $global:Prefs.InactiveThresholdDays)
         # The background runspace caches the prior connection; a changed
         # site, provider, or SQL server needs a fresh one.
         if ($changed) { Reset-BgConnection }
         Stop-AutoRefresh
         if ($script:AutoTimer -and -not $script:AutoRefreshPaused) { Start-AutoRefreshIfEnabled }
+        if (-not $saved) {
+            # The dialog stays open with the typed values, so that OK can write them again.
+            [void][System.Windows.MessageBox]::Show($dlg, 'The settings were not saved completely. Close the program that holds a preferences file, or make the file writable. Then select OK again.', 'Options')
+            return
+        }
+        Add-LogLine ('Options saved: site={0} provider={1} sql={2} pacing={3}ms interval={4}m threshold={5}d' -f $newSite, $newProvider, $(if ($newSql) { $newSql } else { '(none)' }), $pacing, $global:Prefs.AutoRefreshMinutes, $global:Prefs.InactiveThresholdDays)
         $dlg.DialogResult = $true; $dlg.Close()
     })
     $btnCancel.Add_Click({ $dlg.DialogResult = $false; $dlg.Close() })

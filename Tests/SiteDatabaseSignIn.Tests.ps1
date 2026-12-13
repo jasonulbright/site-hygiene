@@ -13,7 +13,7 @@ BeforeDiscovery {
 }
 
 BeforeAll {
-    Add-Type -AssemblyName System.Security
+    Add-Type -AssemblyName System.Security, PresentationCore
     # A network logon, for example a remote session, can have no DPAPI user key. Each test that protects a password
     # asks when it runs: the answer can change during a long run.
     function script:Skip-WithoutDpapi {
@@ -44,7 +44,7 @@ BeforeAll {
     }
     # Saves another account for AB1, as the Options dialog does.
     function script:Save-TestAccount {
-        param($Fixture, [string]$Account = 'WindowsAccount', [string]$UserName = 'EXAMPLE\reader', $Password, [string]$SqlServer = 'sql01.example.com')
+        param($Fixture, [string]$Account = 'WindowsAccount', [string]$UserName = 'EXAMPLE\reader', [securestring]$Password, [string]$SqlServer = 'sql01.example.com')
         $prefs = Read-HygienePreference -Path $Fixture.Path -Site $Fixture.Site
         $prefs.SQLServer = $SqlServer
         $prefs.SiteDatabaseAccount = $Account
@@ -52,7 +52,7 @@ BeforeAll {
         Save-HygieneSiteDatabasePassword -Prefs $prefs -Site $Fixture.Site -Password $Password
         $key = ''
         if ($Password -or $Account -eq 'SignedInAccount') { $key = Get-HygieneSiteDatabaseKey -Site $Fixture.Site -SiteCode $prefs.SiteCode }
-        [void](Save-HygienePreference -Path $Fixture.Path -Prefs $prefs -Site $Fixture.Site -DatabaseChanged -PasswordKey $key)
+        [void](Save-HygienePreference -Path $Fixture.Path -Prefs $prefs -Site $Fixture.Site -DatabaseChanged -EntryName $key)
     }
     function script:Get-TestSignIn {
         param($Fixture)
@@ -197,9 +197,9 @@ Describe 'A save of a second window (<Layout>)' -ForEach @(@{ Layout = 'with a s
     BeforeAll {
         # What another window left in the files: the account, and the protected password of each site.
         function script:Set-OtherWindowSave {
-            param($Fixture, [string]$Account, [string]$UserName, [hashtable]$Passwords = @{})
+            param($Fixture, [string]$Account, [string]$UserName, [hashtable]$ProtectedValues = @{})
             $global = Get-Content -LiteralPath $Fixture.Path -Raw | ConvertFrom-Json
-            $global | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$Passwords) -Force
+            $global | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$ProtectedValues) -Force
             $holder = $global
             if ($Fixture.Site.Active) { $holder = Get-Content -LiteralPath $Fixture.SitePath -Raw | ConvertFrom-Json }
             $holder | Add-Member -NotePropertyName SiteDatabaseAccount -NotePropertyValue $Account -Force
@@ -219,9 +219,9 @@ Describe 'A save of a second window (<Layout>)' -ForEach @(@{ Layout = 'with a s
     AfterEach { Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue }
 
     It 'keeps the account and the passwords that the other window saved' {
-        Set-OtherWindowSave -Fixture $script:Fx -Account 'SignedInAccount' -UserName '' -Passwords @{ AB1 = 'old' }
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SignedInAccount' -UserName '' -ProtectedValues @{ AB1 = 'old' }
         $first = Read-TestPrefs
-        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'new'; CD2 = 'other' }
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'new'; CD2 = 'other' }
 
         $first.DarkMode = $false
         [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site)
@@ -233,15 +233,15 @@ Describe 'A save of a second window (<Layout>)' -ForEach @(@{ Layout = 'with a s
     }
 
     It 'changes only the password entry of its own site when its password changed' {
-        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old' }
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'old' }
         $first = Read-TestPrefs
-        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old'; CD2 = 'other' }
+        Set-OtherWindowSave -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'old'; CD2 = 'other' }
 
         $first.SiteCode = 'AB1'
         $first.SiteDatabaseAccount = 'SignedInAccount'
         $first.SiteDatabaseUserName = ''
         Save-HygieneSiteDatabasePassword -Prefs $first -Site $script:Fx.Site
-        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site -DatabaseChanged -PasswordKey 'AB1')
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs $first -Site $script:Fx.Site -DatabaseChanged -EntryName 'AB1')
 
         (Get-TestSetting).Account | Should -BeExactly 'SignedInAccount'
         (Get-StoredMap).PSObject.Properties['AB1'] | Should -BeNullOrEmpty
@@ -279,7 +279,10 @@ Describe 'Cancel of a refresh' {
         # Cancel and Options both end a refresh through this function, so the test runs the real one.
         $reset = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Reset-BgConnection' }, $true)
         . ([scriptblock]::Create(($reset.Extent.Text -replace '^function ', 'function script:')))
-        function script:Dispose-BgWork { }
+        # The real teardown: it clears the kind of the work. Only the stop of the pipeline is a stub.
+        $dispose = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Dispose-BgWork' }, $true)
+        . ([scriptblock]::Create(($dispose.Extent.Text -replace '^function ', 'function script:')))
+        function script:Stop-SuiteBgWork { param($PowerShell, $Timer, $Graveyard) }
         function script:Close-SuiteBgRunspace { param($Runspace) }
         $script:progressOverlay = [pscustomobject]@{ Visibility = 'Visible' }
         $script:btnScan = [pscustomobject]@{ IsEnabled = $false }
@@ -305,5 +308,197 @@ Describe 'Cancel of a refresh' {
         $script:BgState = @{ SqlSignInFailed = $false }
         & $script:CancelClick
         $script:SqlHoldKey | Should -BeExactly ''
+    }
+}
+
+Describe 'A value that names no account (<Layout>)' -ForEach @(@{ Layout = 'with a site folder' }, @{ Layout = 'without a site folder' }) {
+    BeforeEach {
+        $script:Fx = New-Fixture
+        if ($Layout -ne 'with a site folder') { $script:Fx.Site = [pscustomobject]@{ Active = $false } }
+        $script:AccountFile = $(if ($script:Fx.Site.Active) { $script:Fx.SitePath } else { $script:Fx.Path })
+        $script:Key = $(if ($script:Fx.Site.Active) { 'AB1' } else { 'default' })
+        Save-TestAccount -Fixture $script:Fx -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue }
+
+    BeforeAll {
+        # Puts a JSON text in place of the account, or removes it, in every prefs file.
+        function script:Set-AccountValue {
+            param($Fixture, [string]$Json, [switch]$Remove)
+            foreach ($file in @($Fixture.Path, $Fixture.SitePath)) {
+                if (-not (Test-Path -LiteralPath $file)) { continue }
+                $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                if ($Remove) { $data.PSObject.Properties.Remove('SiteDatabaseAccount') }
+                else { $data | Add-Member -NotePropertyName SiteDatabaseAccount -NotePropertyValue (ConvertFrom-Json -InputObject ('{"v":' + $Json + '}')).v -Force }
+                $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8
+            }
+        }
+        # A protected value in the global prefs file. No test opens it.
+        function script:Add-StoredValue {
+            param($Fixture, [string]$Key)
+            $data = Get-Content -LiteralPath $Fixture.Path -Raw | ConvertFrom-Json
+            $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]@{ $Key = 'kept' }) -Force
+            $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Fixture.Path -Encoding UTF8
+        }
+    }
+
+    It 'refuses the account value <Json>' -ForEach @(
+        @{ Json = '["SignedInAccount"]' }
+        @{ Json = '{"Account":"SignedInAccount"}' }
+        @{ Json = '5' }
+    ) {
+        Set-AccountValue -Fixture $script:Fx -Json $Json
+
+        (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'refuses when the account is <Name> and a password is stored' -ForEach @(
+        @{ Name = 'lost'; Remove = $true }
+        @{ Name = 'empty'; Remove = $false }
+    ) {
+        if ($Remove) { Set-AccountValue -Fixture $script:Fx -Remove } else { Set-AccountValue -Fixture $script:Fx -Json '""' }
+        Add-StoredValue -Fixture $script:Fx -Key $script:Key
+
+        (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -BeLike '*password is stored*'
+        [void](Save-HygienePreference -Path $script:Fx.Path -Prefs (Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site) -Site $script:Fx.Site)
+        (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'keeps the default when no account is named and no password is stored' {
+        Set-AccountValue -Fixture $script:Fx -Remove
+
+        Get-TestSignIn -Fixture $script:Fx | Should -BeNullOrEmpty
+    }
+
+    It 'keeps an explicit signed-in account beside a stored password' {
+        Add-StoredValue -Fixture $script:Fx -Key $script:Key
+
+        Get-TestSignIn -Fixture $script:Fx | Should -BeNullOrEmpty
+    }
+
+    It 'refuses a prefs file that holds no object' {
+        Set-Content -LiteralPath $script:AccountFile -Value '"text"'
+
+        (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'gives a refresh the password that another window saved' {
+        Skip-WithoutDpapi
+        $first = New-TestSecret
+        $second = New-TestSecret
+        Save-TestAccount -Fixture $script:Fx -Password $first.Secure
+        $old = Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site
+        Save-TestAccount -Fixture $script:Fx -Password $second.Secure
+
+        $signIn = Get-HygieneSiteDatabaseSignIn -Prefs $old -Path $script:Fx.Path -Site $script:Fx.Site
+
+        (New-Object System.Net.NetworkCredential('', $signIn.Password)).Password | Should -BeExactly $second.Text
+    }
+}
+
+Describe 'OK of the Options dialog' {
+    BeforeAll {
+        $tokens = $null; $errors = $null
+        $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:AppRoot 'start-sitehygiene.ps1'), [ref]$tokens, [ref]$errors)
+        $save = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Save-ShPreferences' }, $true)
+        . ([scriptblock]::Create(($save.Extent.Text -replace '^function ', 'function script:')))
+        $call = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text.StartsWith('$btnOk.Add_Click(') }, $true)
+        $body = $call.Arguments[0].ScriptBlock.EndBlock.Extent.Text
+        # No message box in a test: a stand-in records the text.
+        $script:OkClick = [scriptblock]::Create($body.Replace('[System.Windows.MessageBox]::Show(', '$script:Box.Show('))
+        function script:Write-Log { param($Message, $Level, [switch]$Quiet) }
+        function script:Add-LogLine { param($Text) $script:Lines += $Text }
+        function script:Sync-FooterSite { }
+        function script:Reset-BgConnection { $script:Resets++ }
+        function script:Stop-AutoRefresh { }
+        function script:Start-AutoRefreshIfEnabled { }
+    }
+    BeforeEach {
+        $script:Fx = New-Fixture
+        $script:Secret = New-TestSecret
+        Save-TestAccount -Fixture $script:Fx -Account 'SignedInAccount' -UserName ''
+        $global:PrefsPath = $script:Fx.Path
+        $script:Site = $script:Fx.Site
+        $global:Prefs = Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site
+        $script:Lines = @()
+        $script:Messages = @()
+        $script:Resets = 0
+        $script:Box = [pscustomobject]@{} | Add-Member -MemberType ScriptMethod -Name Show -Value { $script:Messages += [string]$args[1] } -PassThru
+        $script:dlg = [pscustomobject]@{ DialogResult = $null; Closed = $false } | Add-Member -MemberType ScriptMethod -Name Close -Value { $this.Closed = $true } -PassThru
+        $script:scopeBoxes = @([pscustomobject]@{ IsChecked = $true; Tag = 'a' })
+        $script:txtPacing = [pscustomobject]@{ Text = '0' }
+        $script:txtDeploymentOldDays = [pscustomobject]@{ Text = '365' }
+        $script:txtSiteCode = [pscustomobject]@{ Text = 'AB1' }
+        $script:txtSmsProvider = [pscustomobject]@{ Text = 'cm01.example.com' }
+        $script:txtSqlServer = [pscustomobject]@{ Text = 'sql01.example.com' }
+        $script:chkSqlTrustCert = [pscustomobject]@{ IsChecked = $true }
+        $script:cboRefreshInterval = [pscustomobject]@{ SelectedItem = $null }
+        $script:cboInactiveDays = [pscustomobject]@{ SelectedItem = $null }
+        $script:cboAlertCompliance = [pscustomobject]@{ SelectedItem = $null }
+        $script:chkAlertsEnabled = [pscustomobject]@{ IsChecked = $true }
+        $script:cboSqlAccount = [pscustomobject]@{ SelectedItem = [pscustomobject]@{ Tag = 'SqlLogin' } }
+        $script:txtSqlUser = [pscustomobject]@{ Text = 'reader' }
+        $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = $script:Secret.Secure }
+        $script:loadedKind = 'SignedInAccount'
+        $script:database = [pscustomobject]@{ UserName = '' }
+    }
+    AfterEach {
+        if (Test-Path -LiteralPath $script:Fx.Path) { Set-ItemProperty -LiteralPath $script:Fx.Path -Name IsReadOnly -Value $false }
+        Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Variable -Name PrefsPath, Prefs -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'stays open and says so when a prefs file cannot be written, and saves on the next OK' {
+        Skip-WithoutDpapi
+        Set-ItemProperty -LiteralPath $script:Fx.Path -Name IsReadOnly -Value $true
+
+        & $script:OkClick
+
+        $script:dlg.Closed | Should -BeFalse
+        $script:Messages.Count | Should -Be 1
+        @($script:Lines | Where-Object { $_ -like 'Options saved*' }) | Should -BeNullOrEmpty
+
+        Set-ItemProperty -LiteralPath $script:Fx.Path -Name IsReadOnly -Value $false
+        & $script:OkClick
+
+        $script:dlg.Closed | Should -BeTrue
+        $signIn = Get-TestSignIn -Fixture $script:Fx
+        $signIn.Refusal | Should -BeExactly ''
+        (New-Object System.Net.NetworkCredential('', $signIn.Password)).Password | Should -BeExactly $script:Secret.Text
+    }
+}
+
+Describe 'The saved-password notice' {
+    BeforeAll {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:AppRoot 'start-sitehygiene.ps1'), [ref]$tokens, [ref]$errors)
+        $assign = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$noticeChanged' }, $true)
+        $script:NoticeChanged = $(if ($assign) { [scriptblock]::Create($assign.Right.Extent.Text.Trim().TrimStart('{').TrimEnd('}')) } else { $null })
+        $script:Wiring = $ast.Extent.Text
+    }
+
+    It 'shows only while the account, the user name, the SQL server and the site are the saved ones' {
+        $script:NoticeChanged | Should -Not -BeNullOrEmpty
+        $script:noticeLoaded = @{ Fits = $true; Account = 'SqlLogin'; UserName = 'reader'; SqlServer = 'sql01.example.com'; SiteCode = 'AB1' }
+        $script:txtSqlPasswordSaved = [pscustomobject]@{ Visibility = [System.Windows.Visibility]::Visible }
+        $script:cboSqlAccount = [pscustomobject]@{ SelectedItem = [pscustomobject]@{ Tag = 'SqlLogin' } }
+        $script:txtSqlUser = [pscustomobject]@{ Text = 'READER' }
+        $script:txtSqlServer = [pscustomobject]@{ Text = 'sql02.example.com' }
+        $script:txtSiteCode = [pscustomobject]@{ Text = 'AB1' }
+
+        & $script:NoticeChanged
+        [string]$script:txtSqlPasswordSaved.Visibility | Should -BeExactly 'Collapsed'
+        $script:txtSqlServer.Text = 'SQL01.example.com'
+        & $script:NoticeChanged
+        [string]$script:txtSqlPasswordSaved.Visibility | Should -BeExactly 'Visible'
+        $script:txtSqlUser.Text = 'other'
+        & $script:NoticeChanged
+        [string]$script:txtSqlPasswordSaved.Visibility | Should -BeExactly 'Collapsed'
+    }
+
+    It 'follows every box that binds the password' {
+        foreach ($wire in '$cboSqlAccount.Add_SelectionChanged($noticeChanged)', '$txtSqlUser.Add_TextChanged($noticeChanged)', '$txtSqlServer.Add_TextChanged($noticeChanged)', '$txtSiteCode.Add_TextChanged($noticeChanged)') {
+            $script:Wiring.Contains($wire) | Should -BeTrue -Because $wire
+        }
     }
 }

@@ -4689,13 +4689,13 @@ function Get-HygienePrefsFileState {
         if ($exists) {
             try { $state.Data = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
             catch { $state.Data = $null }
-            if ($null -ne $state.Data) { return $state }
+            if ($state.Data -is [System.Management.Automation.PSCustomObject]) { return $state }
         }
         elseif (@(& $sideFiles).Count -eq 0) { return $state }
         # A writer that replaces the file holds it for a moment.
         Start-Sleep -Milliseconds 100
     }
-    if ($exists) { $state.Problem = 'a preferences file is damaged or locked'; return $state }
+    if ($exists) { $state.Data = $null; $state.Problem = 'a preferences file is damaged or locked'; return $state }
     foreach ($file in @(& $sideFiles)) {
         try { $copy = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
         catch { continue }
@@ -4718,20 +4718,26 @@ function Get-HygieneSiteDatabaseKey {
 function Get-HygieneSiteDatabaseSetting {
     <#
     .SYNOPSIS
-        The site database account that the prefs files hold now.
+        The site database account and the protected passwords that the prefs files hold now.
     .DESCRIPTION
         Problem says why the account is not known. A caller then never uses the signed-in account.
     #>
     [OutputType([pscustomobject])]
     param([Parameter(Mandatory)][string]$Path, $Site)
-    $state = [pscustomobject]@{ Account = ''; UserName = ''; Problem = '' }
+    $state = [pscustomobject]@{ Account = ''; UserName = ''; Problem = ''; ProtectedValues = $null }
     $global = Get-HygienePrefsFileState -Path $Path
     if ($global.Problem) { $state.Problem = $global.Problem; return $state }
     $source = $global.Data
+    if ($source -and $source.PSObject.Properties['SiteDatabasePasswordsProtected']) { $state.ProtectedValues = $source.SiteDatabasePasswordsProtected }
+    $code = ''
+    if ($source -and $source.PSObject.Properties['SiteCode']) { $code = [string]$source.SiteCode }
+    $key = Get-HygieneSiteDatabaseKey -Site $Site -SiteCode $code
+    $protectedStored = [bool]($state.ProtectedValues -and $state.ProtectedValues.PSObject.Properties[$key] -and [string]$state.ProtectedValues.PSObject.Properties[$key].Value)
+    $ownFile = -not ($Site -and $Site.Active)
     if ($Site -and $Site.Active) {
         $siteFile = Get-HygienePrefsFileState -Path (Join-Path $Site.ToolFolder 'prefs.json')
         if ($siteFile.Problem) { $state.Problem = $siteFile.Problem; return $state }
-        if ($null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) { $source = $siteFile.Data }
+        if ($null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) { $source = $siteFile.Data; $ownFile = $true }
         else {
             # An account saved before the site had its own folder applies to that site.
             $oldCode = ''
@@ -4744,9 +4750,19 @@ function Get-HygieneSiteDatabaseSetting {
             }
         }
     }
-    if ($source) {
-        if ($source.PSObject.Properties['SiteDatabaseAccount']) { $state.Account = [string]$source.SiteDatabaseAccount }
-        if ($source.PSObject.Properties['SiteDatabaseUserName']) { $state.UserName = [string]$source.SiteDatabaseUserName }
+    $setting = $null
+    if ($source -and ($source.PSObject.Properties['SiteDatabaseAccount'] -or $source.PSObject.Properties['SiteDatabaseUserName'])) {
+        $setting = [pscustomobject]@{ Account = $source.SiteDatabaseAccount; UserName = $source.SiteDatabaseUserName }
+    }
+    $state.Problem = Get-SiteDatabaseSettingProblem -Setting $setting -ProtectedValueStored $protectedStored
+    # A site folder that lost the account does not take the signed-in account from the old file.
+    if (-not $state.Problem -and $protectedStored -and -not $ownFile -and (Get-SiteDatabaseAccountKind -Value ([string]$setting.Account)) -ceq 'SignedInAccount') {
+        $state.Problem = 'a password is stored for the site, and the settings name no site database account'
+    }
+    if ($state.Problem) { return $state }
+    if ($setting) {
+        $state.Account = [string]$setting.Account
+        $state.UserName = [string]$setting.UserName
     }
     return $state
 }
@@ -4757,7 +4773,8 @@ function Get-HygieneSiteDatabaseSignIn {
         The sign-in of the site database, or $null for the signed-in account.
     .DESCRIPTION
         The account comes from the files as they are now, or from -Setting (the values of the Options dialog). The
-        stored password must fit the site, the account, the user name and the SQL Server.
+        stored password is always the one in the file, so that a password that another window saved is the one in
+        use. It must fit the site, the account, the user name and the SQL Server.
     #>
     param(
         [Parameter(Mandatory)][hashtable]$Prefs,
@@ -4766,12 +4783,13 @@ function Get-HygieneSiteDatabaseSignIn {
         $Setting,
         [securestring]$TypedPassword
     )
-    if (-not $Setting) { $Setting = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site }
+    $saved = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
+    if (-not $Setting) { $Setting = $saved }
     $key = Get-HygieneSiteDatabaseKey -Site $Site -SiteCode $Prefs['SiteCode']
     $stored = ''
-    $map = $Prefs['SiteDatabasePasswordsProtected']
+    $map = $saved.ProtectedValues
     if ($map -and $map.PSObject.Properties[$key]) { $stored = [string]$map.PSObject.Properties[$key].Value }
-    return Get-SiteDatabaseSignIn -Account $Setting.Account -UserName $Setting.UserName -StoredPassword $stored -TypedPassword $TypedPassword `
+    return Get-SiteDatabaseSignIn -Account $Setting.Account -UserName $Setting.UserName -ProtectedValue $stored -TypedPassword $TypedPassword `
         -SiteCode $Prefs['SiteCode'] -SqlServer $Prefs['SQLServer'] -SettingsProblem $Setting.Problem -SettingsLocation 'Options, Connection'
 }
 
@@ -4845,11 +4863,11 @@ function Save-HygienePreference {
     .DESCRIPTION
         A second window can save while this one is open. The site database account, the user name and the passwords
         come from the files as they are now, unless -DatabaseChanged says that the user changed them in this window.
-        -PasswordKey then names the one password entry that this save writes or removes.
+        -EntryName then names the one password entry that this save writes or removes.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes the tool prefs files.')]
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Prefs, $Site, [switch]$DatabaseChanged, [string]$PasswordKey)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][hashtable]$Prefs, $Site, [switch]$DatabaseChanged, [string]$EntryName)
     if (-not $Site) { $Site = [pscustomobject]@{ Active = $false } }
     if (-not $DatabaseChanged) {
         $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
@@ -4858,7 +4876,7 @@ function Save-HygienePreference {
             $database = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' }
             if ($Site.Active) {
                 $siteFile = Get-HygienePrefsFileState -Path (Join-Path $Site.ToolFolder 'prefs.json')
-                if (-not $siteFile.Problem -and $null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) {
+                if (-not $siteFile.Problem -and $null -ne $siteFile.Data -and $siteFile.Data.SiteDatabaseAccount -is [string] -and $siteFile.Data.SiteDatabaseAccount.Trim()) {
                     $database = [pscustomobject]@{ Account = [string]$siteFile.Data.SiteDatabaseAccount; UserName = [string]$siteFile.Data.SiteDatabaseUserName }
                 }
             }
@@ -4873,11 +4891,11 @@ function Save-HygienePreference {
     if (-not $file.Problem -and $null -ne $file.Data) {
         $map = [pscustomobject]@{}
         if ($file.Data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $file.Data.SiteDatabasePasswordsProtected) { $map = $file.Data.SiteDatabasePasswordsProtected }
-        if ($DatabaseChanged -and $PasswordKey) {
+        if ($DatabaseChanged -and $EntryName) {
             $entry = $null
-            if ($Prefs['SiteDatabasePasswordsProtected']) { $entry = $Prefs['SiteDatabasePasswordsProtected'].PSObject.Properties[$PasswordKey] }
-            if ($entry) { $map | Add-Member -NotePropertyName $PasswordKey -NotePropertyValue $entry.Value -Force }
-            else { $map.PSObject.Properties.Remove($PasswordKey) }
+            if ($Prefs['SiteDatabasePasswordsProtected']) { $entry = $Prefs['SiteDatabasePasswordsProtected'].PSObject.Properties[$EntryName] }
+            if ($entry) { $map | Add-Member -NotePropertyName $EntryName -NotePropertyValue $entry.Value -Force }
+            else { $map.PSObject.Properties.Remove($EntryName) }
         }
         $Prefs['SiteDatabasePasswordsProtected'] = $map
     }
