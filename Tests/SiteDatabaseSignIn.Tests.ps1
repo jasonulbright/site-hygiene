@@ -276,7 +276,14 @@ Describe 'Cancel of a refresh' {
         $call = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text.StartsWith('$btnCancelScan.Add_Click(') }, $true)
         $body = $call.Arguments[0].ScriptBlock.EndBlock.Extent.Text
         $script:CancelClick = [scriptblock]::Create($body)
-        function script:Reset-BgConnection { $script:BgState = $null }
+        # Cancel and Options both end a refresh through this function, so the test runs the real one.
+        $reset = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Reset-BgConnection' }, $true)
+        . ([scriptblock]::Create(($reset.Extent.Text -replace '^function ', 'function script:')))
+        function script:Dispose-BgWork { }
+        function script:Close-SuiteBgRunspace { param($Runspace) }
+        $script:progressOverlay = [pscustomobject]@{ Visibility = 'Visible' }
+        $script:btnScan = [pscustomobject]@{ IsEnabled = $false }
+        $script:btnRefreshAll = [pscustomobject]@{ IsEnabled = $false }
         function script:Add-LogLine { param($Text) }
         function script:Set-StatusText { param($Text) }
         function script:Start-AutoRefreshIfEnabled { }

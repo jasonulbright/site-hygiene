@@ -754,6 +754,8 @@ function Reset-BgConnection {
     Dispose-BgWork
     Close-SuiteBgRunspace -Runspace $script:BgRunspace
     $script:BgRunspace = $null
+    # A refresh that ends here after a refused sign-in keeps the hold, so the timer does not try the same password again.
+    if ($script:BgKind -eq 'Refresh' -and $script:BgState -and $script:BgState.SqlSignInFailed) { $script:SqlHoldKey = $script:SqlSignInKey }
     $script:BgState = $null
     $script:LiveConnected = $false
     $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
@@ -1058,8 +1060,6 @@ $btnScan.Add_Click({ Invoke-Scan })
 $btnCancelScan.Add_Click({
     if (-not $script:BgPowerShell) { return }
     $kind = $script:BgKind
-    # A refused sign-in stays held: the next timed refresh must not repeat it.
-    if ($kind -eq 'Refresh' -and $script:BgState -and $script:BgState.SqlSignInFailed) { $script:SqlHoldKey = $script:SqlSignInKey }
     # The stop lands when the in-flight provider call returns; the runspace
     # is discarded so the next operation never queues behind a stuck pipeline.
     Reset-BgConnection
