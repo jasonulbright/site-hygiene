@@ -1844,6 +1844,11 @@ function Test-HygAdrChecks {
     <#
     .SYNOPSIS
         UPD-03: ADRs erroring, disabled, or enabled but stale.
+
+    .DESCRIPTION
+        LastErrorCode is a signed 32-bit number. The evidence shows it as
+        hexadecimal, with the text of the code when Get-SuiteErrorText
+        (SuiteCommon) has one.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Runs the ADR check family by design.')]
     param(
@@ -1855,9 +1860,15 @@ function Test-HygAdrChecks {
     $staleCutoff = (Get-Date).AddDays(-$staleDays)
     foreach ($adr in @($Data.AutoDeploymentRules)) {
         if ($adr.LastErrorCode -ne 0) {
+            # The 32 bits of the code as an unsigned number, so that X8 gives 8 digits.
+            $number = [long]$adr.LastErrorCode
+            if ($number -lt 0) { $number += 4294967296 }
+            $codeText = '0x{0:X8}' -f $number
+            $errorText = $(if (Get-Command -Name Get-SuiteErrorText -ErrorAction SilentlyContinue) { Get-SuiteErrorText -Code $adr.LastErrorCode })
+            if ($errorText) { $codeText = '{0} ({1})' -f $codeText, $errorText }
             New-HygieneFinding -CheckId 'UPD-03' -Severity Error -Category 'Updates' `
                 -ObjectType 'ADR' -ObjectId '' -ObjectName $adr.Name `
-                -Evidence ("Automatic deployment rule's last run ended with error code {0}; new updates are not being deployed by it." -f $adr.LastErrorCode) `
+                -Evidence ("Automatic deployment rule's last run ended with error code {0}; new updates are not being deployed by it." -f $codeText) `
                 -Recommendation 'Open the ADR run history (the ruleengine.log file on the site server) and fix the failure.' `
                 -FixScript ("# Rerun after fixing: Invoke-CMSoftwareUpdateAutoDeploymentRule -Name '{0}'" -f (ConvertTo-HygQuotedLiteral $adr.Name))
         }

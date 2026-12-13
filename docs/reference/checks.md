@@ -105,6 +105,7 @@ Severity is **Error**, **Warning** or **Info**.
 
 - A scan reads only the areas of **Options > Scan**. A check whose data is not read finds nothing.
 - Some checks have guidance only. They have no fix script.
+- UPD-03 shows the error code of a rule as hexadecimal, with the text of the code when it is known.
 
 ## Troubleshooting
 
