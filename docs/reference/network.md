@@ -17,7 +17,7 @@ Use it to open the firewall for the tool, or to check the traffic.
 | SMS Provider in **Options > Connection** | Windows Management Instrumentation, as the `ConfigurationManager` module of the console uses it. | Every scan, every refresh and every fix. |
 | Content servers, as UNC paths | SMB from the computer that runs the tool. | The check APP-04 probes the content path of each deployment type when the scan includes application relationships. A blocked probe can show a source as unreachable or unknown. |
 | `https://api.github.com/repos/<repository>/releases/latest` | HTTPS to GitHub, at the start of the window, once a day, only when the tool is installed by the suite installer. | The check for a newer suite version. The result goes to the log. |
-| SQL Server in **Options > Connection** | SQL Server connection with encryption. Port 1433 for a default instance. | Client Health and Inactive Devices. |
+| SQL Server in **Options > Connection** | SQL Server connection with encryption, with the site database account. Port 1433 for a default instance. | Client Health and Inactive Devices. |
 
 ## Steps
 

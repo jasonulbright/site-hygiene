@@ -18,8 +18,8 @@ None.
 
 | Path | Content | Written when |
 |---|---|---|
-| `SiteHygiene.prefs.json` | The settings that do not belong to a site. | You select **OK** in Options. |
-| `<site folder>\prefs.json` | The site code, the SMS Provider and the SQL Server of the site. | You select **OK** in Options. |
+| `SiteHygiene.prefs.json` | The settings that do not belong to a site, and the encrypted passwords of the site database accounts. | You select **OK** in Options. |
+| `<site folder>\prefs.json` | The site code, the SMS Provider, the SQL Server and the site database account of the site. No password. | You select **OK** in Options. |
 | `SiteHygiene.windowstate.json` | The size, the place and the open view of the window. | You close the window. |
 | `<site folder>\lastscan.json` | The findings of the last scan of the site, for the rescan delta. | A scan of every area completes. |
 | `<site folder>\suppressions.json` | The suppressed finding keys of the site. | You select **Suppress** or **Unsuppress**. |

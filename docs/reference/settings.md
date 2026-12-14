@@ -4,7 +4,7 @@ This page lists what Site Hygiene saves and where.
 
 ## What it does
 
-The tool saves its settings in two files. `SiteHygiene.prefs.json` in the folder of the script holds the settings that do not belong to a site. `prefs.json` in the site folder `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\site-hygiene` holds `SiteCode`, `SMSProvider` and `SQLServer`. The Options dialog writes both files when you select **OK**. When the launcher chose a site, the tool never changes `SiteCode`. See [Sites](../core/options.md#sites).
+The tool saves its settings in two files. `SiteHygiene.prefs.json` in the folder of the script holds the settings that do not belong to a site. `prefs.json` in the site folder `%LOCALAPPDATA%\AppPackagerData\sites\<SITE>\tools\site-hygiene` holds `SiteCode`, `SMSProvider`, `SQLServer`, `SiteDatabaseAccount` and `SiteDatabaseUserName`. The Options dialog writes both files when you select **OK**. When the launcher chose a site, the tool never changes `SiteCode`. See [Sites](../core/options.md#sites).
 
 ## When to use it
 
@@ -22,6 +22,9 @@ None.
 | `SMSProvider` | **SMS Provider FQDN** | Empty. |
 | `SQLServer` | **SQL Server (Optional)** | Empty. |
 | `SqlTrustServerCertificate` | **Trust the SQL Server Certificate** | `true`. |
+| `SiteDatabaseAccount` | **Site Database Account**: `SignedInAccount`, `WindowsAccount` or `SqlLogin` | Empty, which is the signed-in account. |
+| `SiteDatabaseUserName` | **User Name** | Empty. |
+| `SiteDatabasePasswordsProtected` | **Password**, encrypted with DPAPI for the Windows user, by site. Only in `SiteHygiene.prefs.json`. | Empty. |
 | `ScanScopes` | The areas of **Options > Scan** | All areas. |
 | `ProviderPacingMs` | **Pause Between Provider Calls** | `0`. |
 | `AutoRefreshMinutes` | **Auto-Refresh Interval** | `15`. |

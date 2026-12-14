@@ -15,7 +15,7 @@ BeforeDiscovery {
     $script:Audited = @(
         'txtFilter', 'cboTrendMetric', 'cboTrendRange',
         'btnCatConnection', 'btnCatScope', 'btnCatLive', 'btnCatAlerts', 'btnCatAbout',
-        'txtSiteCode', 'txtSmsProvider', 'txtSqlServer', 'chkSqlTrustCert',
+        'txtSiteCode', 'txtSmsProvider', 'txtSqlServer', 'chkSqlTrustCert', 'cboSqlAccount', 'txtSqlUser', 'pwdSqlPassword',
         'txtPacing', 'txtDeploymentOldDays', 'cboRefreshInterval', 'cboInactiveDays',
         'chkAlertsEnabled', 'cboAlertCompliance', 'btnApply'
     )
