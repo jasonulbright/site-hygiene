@@ -2423,45 +2423,49 @@ function Show-OptionsDialog {
                 return
             }
         }
-        $global:Prefs['DeploymentOldDays'] = $oldDays
+        # The edits go to a copy. The window takes them only after the save, so that Cancel does not use them.
+        $next = $global:Prefs.Clone()
+        if ($next['SiteDatabasePasswordsProtected']) { $next['SiteDatabasePasswordsProtected'] = $next['SiteDatabasePasswordsProtected'].PSObject.Copy() }
+        $next['DeploymentOldDays'] = $oldDays
         # Empty means everything, so areas added by a later version are
         # scanned without revisiting this dialog.
-        $global:Prefs['ScanScopes'] = $(if ($checked.Count -eq $scopeBoxes.Count) { @() } else { $checked })
-        $global:Prefs['ProviderPacingMs'] = $pacing
+        $next['ScanScopes'] = $(if ($checked.Count -eq $scopeBoxes.Count) { @() } else { $checked })
+        $next['ProviderPacingMs'] = $pacing
         $newSite     = $(if ($script:Site.Active) { [string]$global:Prefs.SiteCode } else { ([string]$txtSiteCode.Text).Trim() })
         $newProvider = ([string]$txtSmsProvider.Text).Trim()
         $newSql      = ([string]$txtSqlServer.Text).Trim()
         $changed = ($newSite -ne [string]$global:Prefs.SiteCode) -or ($newProvider -ne [string]$global:Prefs.SMSProvider) -or ($newSql -ne [string]$global:Prefs.SQLServer)
-        $global:Prefs.SiteCode    = $newSite
-        $global:Prefs.SMSProvider = $newProvider
-        $global:Prefs.SQLServer   = $newSql
-        $global:Prefs.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
+        $next.SiteCode    = $newSite
+        $next.SMSProvider = $newProvider
+        $next.SQLServer   = $newSql
+        $next.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
         # Only a change in this dialog writes the account: another window can have saved since this one read it.
         $databaseChanged = [bool]($account -and ($account -cne [string]$loadedKind -or $sqlUser -cne ([string]$database.UserName).Trim() -or $typed.Length -gt 0))
         $entryName = ''
         if ($databaseChanged) {
             $changed = $true
-            $global:Prefs['SiteDatabaseAccount']  = $account
-            $global:Prefs['SiteDatabaseUserName'] = $sqlUser
-            Save-HygieneSiteDatabasePassword -Prefs $global:Prefs -Site $script:Site -Password $typed
-            if ($typed.Length -gt 0 -or $account -eq 'SignedInAccount') { $entryName = Get-HygieneSiteDatabaseKey -Site $script:Site -SiteCode $global:Prefs.SiteCode }
+            $next['SiteDatabaseAccount']  = $account
+            $next['SiteDatabaseUserName'] = $sqlUser
+            Save-HygieneSiteDatabasePassword -Prefs $next -Site $script:Site -Password $typed
+            if ($typed.Length -gt 0 -or $account -eq 'SignedInAccount') { $entryName = Get-HygieneSiteDatabaseKey -Site $script:Site -SiteCode $next.SiteCode }
         }
-        $global:Prefs.AutoRefreshMinutes    = $(if ($cboRefreshInterval.SelectedItem) { [int]([string]$cboRefreshInterval.SelectedItem.Content) } else { 15 })
-        $global:Prefs.InactiveThresholdDays = $(if ($cboInactiveDays.SelectedItem)    { [int]([string]$cboInactiveDays.SelectedItem.Content) }    else { 14 })
-        $global:Prefs.AlertsEnabled         = [bool]$chkAlertsEnabled.IsChecked
-        $global:Prefs.AlertCompliancePct    = $(if ($cboAlertCompliance.SelectedItem) { [int]([string]$cboAlertCompliance.SelectedItem.Content) } else { 80 })
-        $saved = Save-ShPreferences -Prefs $global:Prefs -DatabaseChanged:$databaseChanged -EntryName $entryName
+        $next.AutoRefreshMinutes    = $(if ($cboRefreshInterval.SelectedItem) { [int]([string]$cboRefreshInterval.SelectedItem.Content) } else { 15 })
+        $next.InactiveThresholdDays = $(if ($cboInactiveDays.SelectedItem)    { [int]([string]$cboInactiveDays.SelectedItem.Content) }    else { 14 })
+        $next.AlertsEnabled         = [bool]$chkAlertsEnabled.IsChecked
+        $next.AlertCompliancePct    = $(if ($cboAlertCompliance.SelectedItem) { [int]([string]$cboAlertCompliance.SelectedItem.Content) } else { 80 })
+        $saved = Save-ShPreferences -Prefs $next -DatabaseChanged:$databaseChanged -EntryName $entryName
+        if (-not $saved) {
+            # The dialog stays open with the typed values, so that OK can write them again.
+            [void][System.Windows.MessageBox]::Show($dlg, 'The settings were not saved completely. Close the program that holds a preferences file, or make the file writable. Then select OK again.', 'Options')
+            return
+        }
+        $global:Prefs = $next
         Sync-FooterSite
         # The background runspace caches the prior connection; a changed
         # site, provider, or SQL server needs a fresh one.
         if ($changed) { Reset-BgConnection }
         Stop-AutoRefresh
         if ($script:AutoTimer -and -not $script:AutoRefreshPaused) { Start-AutoRefreshIfEnabled }
-        if (-not $saved) {
-            # The dialog stays open with the typed values, so that OK can write them again.
-            [void][System.Windows.MessageBox]::Show($dlg, 'The settings were not saved completely. Close the program that holds a preferences file, or make the file writable. Then select OK again.', 'Options')
-            return
-        }
         Add-LogLine ('Options saved: site={0} provider={1} sql={2} pacing={3}ms interval={4}m threshold={5}d' -f $newSite, $newProvider, $(if ($newSql) { $newSql } else { '(none)' }), $pacing, $global:Prefs.AutoRefreshMinutes, $global:Prefs.InactiveThresholdDays)
         $dlg.DialogResult = $true; $dlg.Close()
     })

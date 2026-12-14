@@ -4737,7 +4737,7 @@ function Get-HygieneSiteDatabaseSetting {
     if ($Site -and $Site.Active) {
         $siteFile = Get-HygienePrefsFileState -Path (Join-Path $Site.ToolFolder 'prefs.json')
         if ($siteFile.Problem) { $state.Problem = $siteFile.Problem; return $state }
-        if ($null -ne $siteFile.Data -and $siteFile.Data.PSObject.Properties['SiteDatabaseAccount']) { $source = $siteFile.Data; $ownFile = $true }
+        if ($null -ne $siteFile.Data -and ($siteFile.Data.PSObject.Properties['SiteDatabaseAccount'] -or $siteFile.Data.PSObject.Properties['SiteDatabaseUserName'])) { $source = $siteFile.Data; $ownFile = $true }
         else {
             # An account saved before the site had its own folder applies to that site.
             $oldCode = ''

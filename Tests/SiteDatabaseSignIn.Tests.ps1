@@ -376,6 +376,18 @@ Describe 'A value that names no account (<Layout>)' -ForEach @(@{ Layout = 'with
         Get-TestSignIn -Fixture $script:Fx | Should -BeNullOrEmpty
     }
 
+    It 'refuses a file that names a user name and no account' {
+        foreach ($file in @($script:Fx.Path, $script:Fx.SitePath)) {
+            if (-not (Test-Path -LiteralPath $file)) { continue }
+            $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            $data.PSObject.Properties.Remove('SiteDatabaseAccount')
+            if ($file -eq $script:AccountFile) { $data | Add-Member -NotePropertyName SiteDatabaseUserName -NotePropertyValue 'EXAMPLE\reader' -Force }
+            $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8
+        }
+
+        (Get-TestSignIn -Fixture $script:Fx).Refusal | Should -BeLike '*user name and no site database account*'
+    }
+
     It 'refuses a prefs file that holds no object' {
         Set-Content -LiteralPath $script:AccountFile -Value '"text"'
 
@@ -446,6 +458,27 @@ Describe 'OK of the Options dialog' {
         if (Test-Path -LiteralPath $script:Fx.Path) { Set-ItemProperty -LiteralPath $script:Fx.Path -Name IsReadOnly -Value $false }
         Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Variable -Name PrefsPath, Prefs -Scope Global -ErrorAction SilentlyContinue
+    }
+
+    It 'keeps the live settings when the save fails, so that Cancel does not use the typed ones' {
+        $script:cboSqlAccount.SelectedItem = [pscustomobject]@{ Tag = 'SignedInAccount' }
+        $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = New-Object System.Security.SecureString }
+        $script:txtSqlServer.Text = 'sql02.example.com'
+        $script:txtPacing.Text = '50'
+        Set-ItemProperty -LiteralPath $script:Fx.SitePath -Name IsReadOnly -Value $true
+        try { & $script:OkClick }
+        finally { Set-ItemProperty -LiteralPath $script:Fx.SitePath -Name IsReadOnly -Value $false }
+
+        $script:dlg.Closed | Should -BeFalse
+        [string]$global:Prefs.SQLServer | Should -BeExactly 'sql01.example.com'
+        [int]$global:Prefs.ProviderPacingMs | Should -Be 0
+        $script:Resets | Should -Be 0
+
+        & $script:OkClick
+
+        $script:dlg.Closed | Should -BeTrue
+        [string]$global:Prefs.SQLServer | Should -BeExactly 'sql02.example.com'
+        $script:Resets | Should -Be 1
     }
 
     It 'stays open and says so when a prefs file cannot be written, and saves on the next OK' {
