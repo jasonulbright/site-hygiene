@@ -460,6 +460,29 @@ Describe 'OK of the Options dialog' {
         Remove-Variable -Name PrefsPath, Prefs -Scope Global -ErrorAction SilentlyContinue
     }
 
+    It 'leaves every file as it was when the <Name> cannot be written' -ForEach @(
+        @{ Name = 'prefs file beside the script'; ReadOnly = 'Path' }
+        @{ Name = 'prefs file of the site'; ReadOnly = 'SitePath' }
+    ) {
+        Save-TestAccount -Fixture $script:Fx -Account 'SqlLogin' -UserName 'reader'
+        $global:Prefs = Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site
+        $script:loadedKind = 'SqlLogin'
+        $script:database = [pscustomobject]@{ UserName = 'reader' }
+        $script:cboSqlAccount.SelectedItem = [pscustomobject]@{ Tag = 'SignedInAccount' }
+        $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = New-Object System.Security.SecureString }
+        $script:txtSqlServer.Text = 'sql02.example.com'
+        $path = [System.IO.File]::ReadAllText($script:Fx.Path)
+        $site = [System.IO.File]::ReadAllText($script:Fx.SitePath)
+        $file = $script:Fx.$ReadOnly
+        Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $true
+        try { & $script:OkClick }
+        finally { Set-ItemProperty -LiteralPath $file -Name IsReadOnly -Value $false }
+
+        $script:dlg.Closed | Should -BeFalse
+        [System.IO.File]::ReadAllText($script:Fx.Path) | Should -BeExactly $path
+        [System.IO.File]::ReadAllText($script:Fx.SitePath) | Should -BeExactly $site
+    }
+
     It 'keeps the live settings when the save fails, so that Cancel does not use the typed ones' {
         $script:cboSqlAccount.SelectedItem = [pscustomobject]@{ Tag = 'SignedInAccount' }
         $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = New-Object System.Security.SecureString }
@@ -533,5 +556,61 @@ Describe 'The saved-password notice' {
         foreach ($wire in '$cboSqlAccount.Add_SelectionChanged($noticeChanged)', '$txtSqlUser.Add_TextChanged($noticeChanged)', '$txtSqlServer.Add_TextChanged($noticeChanged)', '$txtSiteCode.Add_TextChanged($noticeChanged)') {
             $script:Wiring.Contains($wire) | Should -BeTrue -Because $wire
         }
+    }
+}
+
+Describe 'A copy that stands for a missing prefs file' {
+    BeforeEach { $script:Fx = New-Fixture }
+    AfterEach { Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'refuses the signed-in account for a copy of the <Name> with <Value>' -ForEach @(
+        @{ Name = 'prefs file of the site'; Where = 'SitePath'; Value = '"SiteDatabaseUserName": "EXAMPLE\\reader"' }
+        @{ Name = 'prefs file beside the script'; Where = 'Path'; Value = '"SiteDatabaseUserName": "EXAMPLE\\reader"' }
+        @{ Name = 'prefs file of the site'; Where = 'SitePath'; Value = '"SiteDatabaseAccount": 1' }
+    ) {
+        Set-Content -LiteralPath ($script:Fx.$Where + '.bak') -Value ('{ ' + $Value + ' }')
+
+        (Get-HygieneSiteDatabaseSetting -Path $script:Fx.Path -Site $script:Fx.Site).Problem | Should -BeLike '*a copy of it names another site database account*'
+    }
+
+    It 'keeps the signed-in account for a copy that names no account' {
+        Set-Content -LiteralPath ($script:Fx.SitePath + '.bak') -Value '{ "SiteDatabaseAccount": "SignedInAccount", "SiteDatabaseUserName": "" }'
+
+        (Get-HygieneSiteDatabaseSetting -Path $script:Fx.Path -Site $script:Fx.Site).Problem | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'A save beside another window' {
+    BeforeEach {
+        $script:Fx = New-Fixture
+        Save-TestAccount -Fixture $script:Fx -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Item -LiteralPath $script:Fx.Root -Recurse -Force -ErrorAction SilentlyContinue }
+
+    It 'writes nothing while another save holds the lock of the prefs file' {
+        $state = [hashtable]::Synchronized(@{ Seen = $null })
+        $held = New-Object System.Threading.ManualResetEventSlim
+        $shell = [powershell]::Create()
+        [void]$shell.AddScript({
+                param($Library, $Path, $SitePath, $State, $Held)
+                Import-Module $Library -DisableNameChecking
+                $lock = Enter-SuiteFileLock -Path $Path
+                $Held.Set()
+                Start-Sleep -Milliseconds 1500
+                $State.Seen = [System.IO.File]::ReadAllText($SitePath)
+                Exit-SuiteFileLock -Lock $lock
+            }).AddArgument((Join-Path $script:AppRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($script:Fx.Path).AddArgument($script:Fx.SitePath).AddArgument($state).AddArgument($held)
+        $before = [System.IO.File]::ReadAllText($script:Fx.SitePath)
+        $prefs = Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site
+        $prefs.SQLServer = 'sql09.example.com'
+        $run = $shell.BeginInvoke()
+        try {
+            if (-not $held.Wait(30000)) { throw 'The holder did not take the lock.' }
+            Save-HygienePreference -Path $script:Fx.Path -Prefs $prefs -Site $script:Fx.Site | Should -BeTrue
+        }
+        finally { [void]$shell.EndInvoke($run); $shell.Dispose() }
+
+        $state.Seen | Should -BeExactly $before
+        [System.IO.File]::ReadAllText($script:Fx.SitePath) | Should -BeLike '*sql09*'
     }
 }
