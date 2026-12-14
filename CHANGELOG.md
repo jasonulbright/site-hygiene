@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.14.0054] - 2026-12-14
+
+## A separate account for the site database
 
 ### Added
 
@@ -9,6 +11,10 @@
 - Store the site database password encrypted for the current Windows user.
 - Refuse the site database connection when the account of the site is not known.
 - Pause the timed site database read after a refused sign-in. Refresh All retries.
+
+### Changed
+
+- Retake the guide images with the current application.
 
 ## [2026.12.12.0053] - 2026-12-12
 
