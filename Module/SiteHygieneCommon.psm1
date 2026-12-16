@@ -71,74 +71,74 @@ function Get-HygieneCheckCatalog {
         Title. Stable IDs come from the project register.
     #>
     return @(
-        [pscustomobject]@{ Id = 'APP-01'; Category = 'Applications'; Severity = 'Warning'; Title = 'Application with no deployments or references' }
-        [pscustomobject]@{ Id = 'APP-02'; Category = 'Applications'; Severity = 'Error';   Title = 'Retired application still deployed' }
-        [pscustomobject]@{ Id = 'APP-03'; Category = 'Applications'; Severity = 'Warning'; Title = 'Superseded application still deployed' }
-        [pscustomobject]@{ Id = 'APP-04'; Category = 'Applications'; Severity = 'Warning'; Title = 'Deployment type content source missing or unreachable' }
-        [pscustomobject]@{ Id = 'APP-05'; Category = 'Applications'; Severity = 'Info';    Title = 'Application with old revisions' }
-        [pscustomobject]@{ Id = 'APP-07'; Category = 'Applications'; Severity = 'Warning'; Title = 'Retired application that still supersedes or depends on an application' }
-        [pscustomobject]@{ Id = 'APP-08'; Category = 'Applications'; Severity = 'Info';    Title = 'Superseded application that qualifies for deletion' }
-        [pscustomobject]@{ Id = 'PKG-01'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with no programs and no references' }
-        [pscustomobject]@{ Id = 'PKG-02'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with programs that nothing deploys or references' }
-        [pscustomobject]@{ Id = 'PKG-03'; Category = 'Packages';     Severity = 'Error';   Title = 'Program with a broken run-another-program-first chain' }
-        [pscustomobject]@{ Id = 'CNT-01'; Category = 'Content';      Severity = 'Warning'; Title = 'Content failed on one or more distribution points' }
-        [pscustomobject]@{ Id = 'CNT-02'; Category = 'Content';      Severity = 'Info';    Title = 'Content distribution in progress beyond threshold' }
-        [pscustomobject]@{ Id = 'CNT-03'; Category = 'Content';      Severity = 'Error';   Title = 'Deployed content on no distribution point' }
-        [pscustomobject]@{ Id = 'SUP-01'; Category = 'Relationships'; Severity = 'Error';   Title = 'Supersedence referencing a deleted application' }
-        [pscustomobject]@{ Id = 'SUP-02'; Category = 'Relationships'; Severity = 'Error';   Title = 'Circular supersedence chain' }
-        [pscustomobject]@{ Id = 'SUP-03'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Superseding application disabled' }
-        [pscustomobject]@{ Id = 'SUP-04'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Supersedence target retired or expired' }
-        [pscustomobject]@{ Id = 'DEP-01'; Category = 'Relationships'; Severity = 'Error';   Title = 'Dependency referencing a deleted application' }
-        [pscustomobject]@{ Id = 'DEP-02'; Category = 'Relationships'; Severity = 'Error';   Title = 'Circular dependency' }
-        [pscustomobject]@{ Id = 'DEP-03'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Dependency target disabled' }
-        [pscustomobject]@{ Id = 'DEP-04'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Dependency target retired or expired' }
-        [pscustomobject]@{ Id = 'DEP-05'; Category = 'Relationships'; Severity = 'Info';    Title = 'Dependency target reports no packaged content' }
-        [pscustomobject]@{ Id = 'REL-01'; Category = 'Relationships'; Severity = 'Info';    Title = 'Application relationships without manufacturer metadata' }
-        [pscustomobject]@{ Id = 'DEV-01'; Category = 'Devices';      Severity = 'Warning'; Title = 'Inactive devices beyond threshold' }
-        [pscustomobject]@{ Id = 'DEV-02'; Category = 'Devices';      Severity = 'Warning'; Title = 'Duplicate device records' }
-        [pscustomobject]@{ Id = 'DEV-03'; Category = 'Devices';      Severity = 'Info';    Title = 'Clients below the newest client version' }
-        [pscustomobject]@{ Id = 'BND-01'; Category = 'Boundaries';   Severity = 'Warning'; Title = 'Boundary in no boundary group' }
-        [pscustomobject]@{ Id = 'BND-02'; Category = 'Boundaries';   Severity = 'Warning'; Title = 'Boundary group with no site systems' }
-        [pscustomobject]@{ Id = 'BND-03'; Category = 'Boundaries';   Severity = 'Info';    Title = 'Overlapping IP-range boundaries' }
-        [pscustomobject]@{ Id = 'TSQ-01'; Category = 'Task Sequences'; Severity = 'Error';   Title = 'Task sequence referencing deleted content' }
-        [pscustomobject]@{ Id = 'TSQ-02'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Boot image or driver package referenced by nothing' }
-        [pscustomobject]@{ Id = 'TSQ-03'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Application in a task sequence without the task sequence install setting' }
-        [pscustomobject]@{ Id = 'TSQ-04'; Category = 'Task Sequences'; Severity = 'Error';   Title = 'Application in a task sequence with content on no distribution point' }
-        [pscustomobject]@{ Id = 'TSQ-05'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task sequence installs a retired or superseded application' }
-        [pscustomobject]@{ Id = 'TSQ-06'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Stale reference rows of a task sequence that the site does not return' }
-        [pscustomobject]@{ Id = 'TSQ-07'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task sequence that nothing deploys or references' }
-        [pscustomobject]@{ Id = 'UPD-01'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software update group with a high expired-update ratio' }
-        [pscustomobject]@{ Id = 'UPD-03'; Category = 'Updates';      Severity = 'Warning'; Title = 'Automatic deployment rule disabled, stale, or erroring' }
+        [pscustomobject]@{ Id = 'APP-01'; Category = 'Applications'; Severity = 'Warning'; Title = 'Application with No Deployments or References' }
+        [pscustomobject]@{ Id = 'APP-02'; Category = 'Applications'; Severity = 'Error';   Title = 'Retired Application Still Deployed' }
+        [pscustomobject]@{ Id = 'APP-03'; Category = 'Applications'; Severity = 'Warning'; Title = 'Superseded Application Still Deployed' }
+        [pscustomobject]@{ Id = 'APP-04'; Category = 'Applications'; Severity = 'Warning'; Title = 'Deployment Type Content Source Missing or Unreachable' }
+        [pscustomobject]@{ Id = 'APP-05'; Category = 'Applications'; Severity = 'Info';    Title = 'Application with Old Revisions' }
+        [pscustomobject]@{ Id = 'APP-07'; Category = 'Applications'; Severity = 'Warning'; Title = 'Retired Application That Still Supersedes or Depends on an Application' }
+        [pscustomobject]@{ Id = 'APP-08'; Category = 'Applications'; Severity = 'Info';    Title = 'Superseded Application That Qualifies for Deletion' }
+        [pscustomobject]@{ Id = 'PKG-01'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with No Programs and No References' }
+        [pscustomobject]@{ Id = 'PKG-02'; Category = 'Packages';     Severity = 'Warning'; Title = 'Package with Programs That Nothing Deploys or References' }
+        [pscustomobject]@{ Id = 'PKG-03'; Category = 'Packages';     Severity = 'Error';   Title = 'Program with a Broken Run-Another-Program-First Chain' }
+        [pscustomobject]@{ Id = 'CNT-01'; Category = 'Content';      Severity = 'Warning'; Title = 'Content Failed on One or More Distribution Points' }
+        [pscustomobject]@{ Id = 'CNT-02'; Category = 'Content';      Severity = 'Info';    Title = 'Content Distribution in Progress Beyond Threshold' }
+        [pscustomobject]@{ Id = 'CNT-03'; Category = 'Content';      Severity = 'Error';   Title = 'Deployed Content on No Distribution Point' }
+        [pscustomobject]@{ Id = 'SUP-01'; Category = 'Relationships'; Severity = 'Error';   Title = 'Supersedence Referencing a Deleted Application' }
+        [pscustomobject]@{ Id = 'SUP-02'; Category = 'Relationships'; Severity = 'Error';   Title = 'Circular Supersedence Chain' }
+        [pscustomobject]@{ Id = 'SUP-03'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Superseding Application Disabled' }
+        [pscustomobject]@{ Id = 'SUP-04'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Supersedence Target Retired or Expired' }
+        [pscustomobject]@{ Id = 'DEP-01'; Category = 'Relationships'; Severity = 'Error';   Title = 'Dependency Referencing a Deleted Application' }
+        [pscustomobject]@{ Id = 'DEP-02'; Category = 'Relationships'; Severity = 'Error';   Title = 'Circular Dependency' }
+        [pscustomobject]@{ Id = 'DEP-03'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Dependency Target Disabled' }
+        [pscustomobject]@{ Id = 'DEP-04'; Category = 'Relationships'; Severity = 'Warning'; Title = 'Dependency Target Retired or Expired' }
+        [pscustomobject]@{ Id = 'DEP-05'; Category = 'Relationships'; Severity = 'Info';    Title = 'Dependency Target Reports No Packaged Content' }
+        [pscustomobject]@{ Id = 'REL-01'; Category = 'Relationships'; Severity = 'Info';    Title = 'Application Relationships Without Manufacturer Metadata' }
+        [pscustomobject]@{ Id = 'DEV-01'; Category = 'Devices';      Severity = 'Warning'; Title = 'Inactive Devices Beyond Threshold' }
+        [pscustomobject]@{ Id = 'DEV-02'; Category = 'Devices';      Severity = 'Warning'; Title = 'Duplicate Device Records' }
+        [pscustomobject]@{ Id = 'DEV-03'; Category = 'Devices';      Severity = 'Info';    Title = 'Clients Below the Newest Client Version' }
+        [pscustomobject]@{ Id = 'BND-01'; Category = 'Boundaries';   Severity = 'Warning'; Title = 'Boundary in No Boundary Group' }
+        [pscustomobject]@{ Id = 'BND-02'; Category = 'Boundaries';   Severity = 'Warning'; Title = 'Boundary Group with No Site Systems' }
+        [pscustomobject]@{ Id = 'BND-03'; Category = 'Boundaries';   Severity = 'Info';    Title = 'Overlapping IP-Range Boundaries' }
+        [pscustomobject]@{ Id = 'TSQ-01'; Category = 'Task Sequences'; Severity = 'Error';   Title = 'Task Sequence Referencing Deleted Content' }
+        [pscustomobject]@{ Id = 'TSQ-02'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Boot Image or Driver Package Referenced by Nothing' }
+        [pscustomobject]@{ Id = 'TSQ-03'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Application in a Task Sequence Without the Task Sequence Install Setting' }
+        [pscustomobject]@{ Id = 'TSQ-04'; Category = 'Task Sequences'; Severity = 'Error';   Title = 'Application in a Task Sequence with Content on No Distribution Point' }
+        [pscustomobject]@{ Id = 'TSQ-05'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task Sequence Installs a Retired or Superseded Application' }
+        [pscustomobject]@{ Id = 'TSQ-06'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Stale Reference Rows of a Task Sequence That the Site Does Not Return' }
+        [pscustomobject]@{ Id = 'TSQ-07'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task Sequence That Nothing Deploys or References' }
+        [pscustomobject]@{ Id = 'UPD-01'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software Update Group with a High Expired-Update Ratio' }
+        [pscustomobject]@{ Id = 'UPD-03'; Category = 'Updates';      Severity = 'Warning'; Title = 'Automatic Deployment Rule Disabled, Stale, or Erroring' }
         [pscustomobject]@{ Id = 'UPD-06'; Category = 'Updates';      Severity = 'Error';   Title = 'Stopped Software Update Point Service' }
-        [pscustomobject]@{ Id = 'MNT-01'; Category = 'Site';         Severity = 'Info';    Title = 'Recommended maintenance tasks disabled' }
-        [pscustomobject]@{ Id = 'MNT-02'; Category = 'Site';         Severity = 'Warning'; Title = 'Site backup task disabled' }
-        [pscustomobject]@{ Id = 'COL-01'; Category = 'Collections';  Severity = 'Info';    Title = 'Empty collection nothing references' }
-        [pscustomobject]@{ Id = 'COL-02'; Category = 'Collections';  Severity = 'Warning'; Title = 'Deployment targeting an empty collection' }
-        [pscustomobject]@{ Id = 'COL-03'; Category = 'Collections';  Severity = 'Warning'; Title = 'Incremental-evaluation collection count over ceiling' }
-        [pscustomobject]@{ Id = 'COL-04'; Category = 'Collections';  Severity = 'Warning'; Title = 'Collection evaluation run time over threshold' }
-        [pscustomobject]@{ Id = 'COL-05'; Category = 'Collections';  Severity = 'Warning'; Title = 'Sub-daily full evaluation on an incremental collection' }
-        [pscustomobject]@{ Id = 'COL-06'; Category = 'Collections';  Severity = 'Info';    Title = 'Scheduled evaluation on a direct-rule-only collection' }
-        [pscustomobject]@{ Id = 'COL-07'; Category = 'Collections';  Severity = 'Warning'; Title = 'Include/exclude reference chain over depth threshold' }
-        [pscustomobject]@{ Id = 'COL-08'; Category = 'Collections';  Severity = 'Error';   Title = 'Circular collection reference' }
-        [pscustomobject]@{ Id = 'COL-09'; Category = 'Collections';  Severity = 'Info';    Title = 'Full-update start-time hot spot' }
-        [pscustomobject]@{ Id = 'DPL-01'; Category = 'Deployments';  Severity = 'Info';    Title = 'Deployment past its expiration time' }
-        [pscustomobject]@{ Id = 'DPL-02'; Category = 'Deployments';  Severity = 'Error';   Title = 'Required deployment past deadline with high failures' }
-        [pscustomobject]@{ Id = 'COL-10'; Category = 'Collections';  Severity = 'Info';    Title = 'Expired one-time maintenance window' }
-        [pscustomobject]@{ Id = 'DPL-03'; Category = 'Deployments';  Severity = 'Info';    Title = 'Available deployment with no takers' }
-        [pscustomobject]@{ Id = 'DPL-04'; Category = 'Deployments';  Severity = 'Warning'; Title = 'Required deployment to a built-in all-resources collection' }
-        [pscustomobject]@{ Id = 'DPL-05'; Category = 'Deployments';  Severity = 'Warning'; Title = 'Deployment of a disabled task sequence or program' }
-        [pscustomobject]@{ Id = 'DPL-06'; Category = 'Deployments';  Severity = 'Info';    Title = 'Deployment created more than the age threshold ago' }
-        [pscustomobject]@{ Id = 'UPD-04'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software update group over the per-deployment update limit' }
-        [pscustomobject]@{ Id = 'UPD-05'; Category = 'Updates';      Severity = 'Info';    Title = 'Deployment package holding expired update content' }
-        [pscustomobject]@{ Id = 'DPT-01'; Category = 'Distribution Points'; Severity = 'Warning'; Title = 'Distribution point in no boundary group' }
-        [pscustomobject]@{ Id = 'DPT-02'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution point group with no members' }
+        [pscustomobject]@{ Id = 'MNT-01'; Category = 'Site';         Severity = 'Info';    Title = 'Recommended Maintenance Tasks Disabled' }
+        [pscustomobject]@{ Id = 'MNT-02'; Category = 'Site';         Severity = 'Warning'; Title = 'Site Backup Task Disabled' }
+        [pscustomobject]@{ Id = 'COL-01'; Category = 'Collections';  Severity = 'Info';    Title = 'Empty Collection Nothing References' }
+        [pscustomobject]@{ Id = 'COL-02'; Category = 'Collections';  Severity = 'Warning'; Title = 'Deployment Targeting an Empty Collection' }
+        [pscustomobject]@{ Id = 'COL-03'; Category = 'Collections';  Severity = 'Warning'; Title = 'Incremental-Evaluation Collection Count Over Ceiling' }
+        [pscustomobject]@{ Id = 'COL-04'; Category = 'Collections';  Severity = 'Warning'; Title = 'Collection Evaluation Run Time Over Threshold' }
+        [pscustomobject]@{ Id = 'COL-05'; Category = 'Collections';  Severity = 'Warning'; Title = 'Sub-Daily Full Evaluation on an Incremental Collection' }
+        [pscustomobject]@{ Id = 'COL-06'; Category = 'Collections';  Severity = 'Info';    Title = 'Scheduled Evaluation on a Direct-Rule-Only Collection' }
+        [pscustomobject]@{ Id = 'COL-07'; Category = 'Collections';  Severity = 'Warning'; Title = 'Include/Exclude Reference Chain Over Depth Threshold' }
+        [pscustomobject]@{ Id = 'COL-08'; Category = 'Collections';  Severity = 'Error';   Title = 'Circular Collection Reference' }
+        [pscustomobject]@{ Id = 'COL-09'; Category = 'Collections';  Severity = 'Info';    Title = 'Full-Update Start-Time Hot Spot' }
+        [pscustomobject]@{ Id = 'DPL-01'; Category = 'Deployments';  Severity = 'Info';    Title = 'Deployment Past Its Expiration Time' }
+        [pscustomobject]@{ Id = 'DPL-02'; Category = 'Deployments';  Severity = 'Error';   Title = 'Required Deployment Past Deadline with High Failures' }
+        [pscustomobject]@{ Id = 'COL-10'; Category = 'Collections';  Severity = 'Info';    Title = 'Expired One-Time Maintenance Window' }
+        [pscustomobject]@{ Id = 'DPL-03'; Category = 'Deployments';  Severity = 'Info';    Title = 'Available Deployment with No Takers' }
+        [pscustomobject]@{ Id = 'DPL-04'; Category = 'Deployments';  Severity = 'Warning'; Title = 'Required Deployment to a Built-In All-Resources Collection' }
+        [pscustomobject]@{ Id = 'DPL-05'; Category = 'Deployments';  Severity = 'Warning'; Title = 'Deployment of a Disabled Task Sequence or Program' }
+        [pscustomobject]@{ Id = 'DPL-06'; Category = 'Deployments';  Severity = 'Info';    Title = 'Deployment Created More Than the Age Threshold Ago' }
+        [pscustomobject]@{ Id = 'UPD-04'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software Update Group Over the Per-Deployment Update Limit' }
+        [pscustomobject]@{ Id = 'UPD-05'; Category = 'Updates';      Severity = 'Info';    Title = 'Deployment Package Holding Expired Update Content' }
+        [pscustomobject]@{ Id = 'DPT-01'; Category = 'Distribution Points'; Severity = 'Warning'; Title = 'Distribution Point in No Boundary Group' }
+        [pscustomobject]@{ Id = 'DPT-02'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution Point Group with No Members' }
         [pscustomobject]@{ Id = 'DPT-03'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution Point Without Windows LEDBAT' }
         [pscustomobject]@{ Id = 'DPT-04'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution Point Content Validation on Demand' }
-        [pscustomobject]@{ Id = 'CFG-01'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration baseline deployed nowhere' }
-        [pscustomobject]@{ Id = 'CFG-02'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration item in no baseline' }
-        [pscustomobject]@{ Id = 'CFG-03'; Category = 'Compliance';   Severity = 'Info';    Title = 'Custom client settings deployed to no collection' }
-        [pscustomobject]@{ Id = 'DRV-01'; Category = 'Drivers';      Severity = 'Info';    Title = 'Driver in no driver package or boot image' }
-        [pscustomobject]@{ Id = 'SEC-01'; Category = 'Security';     Severity = 'Warning'; Title = 'Administrative user with a deleted directory account' }
+        [pscustomobject]@{ Id = 'CFG-01'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration Baseline Deployed Nowhere' }
+        [pscustomobject]@{ Id = 'CFG-02'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration Item in No Baseline' }
+        [pscustomobject]@{ Id = 'CFG-03'; Category = 'Compliance';   Severity = 'Info';    Title = 'Custom Client Settings Deployed to No Collection' }
+        [pscustomobject]@{ Id = 'DRV-01'; Category = 'Drivers';      Severity = 'Info';    Title = 'Driver in No Driver Package or Boot Image' }
+        [pscustomobject]@{ Id = 'SEC-01'; Category = 'Security';     Severity = 'Warning'; Title = 'Administrative User with a Deleted Directory Account' }
     )
 }
 
@@ -225,23 +225,23 @@ function Get-HygieneScanScope {
     #>
     return @(
         [pscustomobject]@{ Id = 'Applications';        Title = 'Applications';                                Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'AppRelationships';    Title = 'Application relationships and content paths'; Slow = $true; Optional = $false }
-        [pscustomobject]@{ Id = 'Content';             Title = 'Content distribution';                        Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'AppRelationships';    Title = 'Application Relationships and Content Paths'; Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'Content';             Title = 'Content Distribution';                        Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'Packages';            Title = 'Packages';                                    Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'Collections';         Title = 'Collections';                                 Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'CollectionSchedules'; Title = 'Collection evaluation schedules';             Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'CollectionSchedules'; Title = 'Collection Evaluation Schedules';             Slow = $true; Optional = $false }
         [pscustomobject]@{ Id = 'Deployments';         Title = 'Deployments';                                 Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'Devices';             Title = 'Devices';                                     Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'Boundaries';          Title = 'Boundaries';                                  Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'TaskSequences';       Title = 'Task sequences';                              Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'Updates';             Title = 'Software updates';                            Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'UpdateContent';       Title = 'Software update package content';             Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'DistributionPoints';  Title = 'Distribution points';                         Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'Compliance';          Title = 'Compliance and client settings';              Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'TaskSequences';       Title = 'Task Sequences';                              Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Updates';             Title = 'Software Updates';                            Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'UpdateContent';       Title = 'Software Update Package Content';             Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'DistributionPoints';  Title = 'Distribution Points';                         Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Compliance';          Title = 'Compliance and Client Settings';              Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'Drivers';             Title = 'Drivers';                                     Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'Security';            Title = 'Administrative users';                        Slow = $false; Optional = $false }
-        [pscustomobject]@{ Id = 'MaintenanceWindows';  Title = 'Maintenance windows';                         Slow = $true; Optional = $false }
-        [pscustomobject]@{ Id = 'Site';                Title = 'Site maintenance';                            Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Security';            Title = 'Administrative Users';                        Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'MaintenanceWindows';  Title = 'Maintenance Windows';                         Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'Site';                Title = 'Site Maintenance';                            Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'SoftwareUpdatePoints'; Title = 'Software Update Point Services';            Slow = $false; Optional = $false }
         [pscustomobject]@{ Id = 'DpLedbat';            Title = 'Distribution Point LEDBAT (Optional)';       Slow = $false; Optional = $true }
         [pscustomobject]@{ Id = 'DpContentValidation'; Title = 'Distribution Point Content Validation (Optional)'; Slow = $false; Optional = $true }
@@ -3551,7 +3551,7 @@ function Export-HygieneHtml {
         '</head><body>',
         ('<h1>{0}</h1>' -f (& $encode $ReportTitle)),
         ('<div class="summary">Generated: {0} | Findings: {1}{2}</div>' -f $timestamp, @($Findings).Count, $(if ($counts) { " ($counts)" } else { '' })),
-        '<table><thead><tr><th>Severity</th><th>Check</th><th>Category</th><th>Object</th><th>Evidence</th><th>Recommendation</th><th>Fix script</th></tr></thead>',
+        '<table><thead><tr><th>Severity</th><th>Check</th><th>Category</th><th>Object</th><th>Evidence</th><th>Recommendation</th><th>Fix Script</th></tr></thead>',
         "<tbody>$($bodyRows -join "`r`n")</tbody></table>",
         '</body></html>'
     ) -join "`r`n"
@@ -3575,7 +3575,7 @@ function New-HygieneSummaryText {
     $lines += '=== Site Hygiene Summary ==='
     $lines += "Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
     $lines += ''
-    $lines += "Total findings: $(@($Findings).Count)"
+    $lines += "Total Findings: $(@($Findings).Count)"
     foreach ($group in ($Findings | Group-Object Severity | Sort-Object Name)) {
         $lines += ("  {0}: {1}" -f $group.Name, $group.Count)
     }
@@ -3585,7 +3585,7 @@ function New-HygieneSummaryText {
     }
     if ($DatasetNotes.Count -gt 0) {
         $lines += ''
-        $lines += '--- Dataset notes ---'
+        $lines += '--- Dataset Notes ---'
         foreach ($n in $DatasetNotes) { $lines += "  $n" }
     }
     return ($lines -join "`r`n")

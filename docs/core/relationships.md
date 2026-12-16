@@ -12,7 +12,7 @@ Use it to find supersedence and dependency problems: a target that was deleted, 
 
 ## Requirements
 
-- A scan that includes the area **Application relationships and content paths**. See [Options dialog](options.md).
+- A scan that includes the area **Application Relationships and Content Paths**. See [Options dialog](options.md).
 
 ## Steps
 
@@ -60,7 +60,7 @@ Use it to find supersedence and dependency problems: a target that was deleted, 
 | Message or symptom | Cause | Fix |
 |---|---|---|
 | The pane shows `Run a scan, then select a row`. | No scan has run. | Select **Scan**. |
-| The grid has no rows after a scan. | The area **Application relationships and content paths** was cleared, or the site has no relationships. | Select the area in **Options > Scan** and scan again. |
+| The grid has no rows after a scan. | The area **Application Relationships and Content Paths** was cleared, or the site has no relationships. | Select the area in **Options > Scan** and scan again. |
 
 ## Links
 

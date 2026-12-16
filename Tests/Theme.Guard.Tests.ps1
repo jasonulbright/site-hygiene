@@ -311,6 +311,15 @@ Describe 'Titles are in Title Case (d)' {
         @(Get-XamlTitle -Text $main.Text).Count | Should -BeGreaterThan 60
     }
 
+    # The names come from the module and reach the window as data, so the XAML test above does not see them.
+    It 'has Title Case for every check name, check category and scan area name' {
+        Import-Module (Join-Path $script:RepoRoot 'Module\SiteHygieneCommon.psd1') -Force -DisableNameChecking
+        $names = @(Get-HygieneCheckCatalog | ForEach-Object { $_.Title; $_.Category }) + @(Get-HygieneScanScope | ForEach-Object { $_.Title })
+        $names.Count | Should -BeGreaterThan 100
+        $bad = @($names | Where-Object { -not (Test-TitleCase $_) } | Select-Object -Unique)
+        $bad | Should -BeNullOrEmpty
+    }
+
     It 'has Title Case in the title of every message box, confirmation and busy-action name of the script' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'start-sitehygiene.ps1'), [ref]$null, [ref]$null)
         $titles = New-Object System.Collections.Generic.List[string]

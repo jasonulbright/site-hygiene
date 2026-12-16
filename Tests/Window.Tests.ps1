@@ -36,7 +36,7 @@ BeforeAll {
     $script:XamlPath = Join-Path $script:Root $script:AppConfig.Xaml
     $script:XamlText = [System.IO.File]::ReadAllText($script:XamlPath)
     Import-AppModule
-    $script:ScopeTitles = @(Get-HygieneScanScope | ForEach-Object { if ($_.Slow) { '{0} (slow)' -f $_.Title } else { $_.Title } })
+    $script:ScopeTitles = @(Get-HygieneScanScope | ForEach-Object { if ($_.Slow) { '{0} (Slow)' -f $_.Title } else { $_.Title } })
 
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
     $script:WindowNames = @($ast.FindAll({
@@ -215,7 +215,7 @@ Describe 'Dialog text' {
         $script:DialogXaml.Count | Should -Be 3
         $script:DialogXaml[0] | Should -Match 'Title="Options"'
         $script:DialogXaml[1] | Should -Match 'Title="Fix Supersedence"'
-        $script:DialogXaml[2] | Should -Match 'Title="What Blocks The Delete"'
+        $script:DialogXaml[2] | Should -Match 'Title="What Blocks the Delete"'
     }
 
 

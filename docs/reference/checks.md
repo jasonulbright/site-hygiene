@@ -40,74 +40,74 @@ UPD-06 reads the services **WSUS Service**, **World Wide Web Publishing Service*
 
 | ID | Category | Severity | Title |
 |---|---|---|---|
-| APP-01 | Applications | Warning | Application with no deployments or references. |
-| APP-02 | Applications | Error | Retired application still deployed. |
-| APP-03 | Applications | Warning | Superseded application still deployed. |
-| APP-04 | Applications | Warning | Deployment type content source missing or unreachable. |
-| APP-05 | Applications | Info | Application with old revisions. |
-| APP-07 | Applications | Warning | Retired application that still supersedes or depends on an application. |
-| APP-08 | Applications | Info | Superseded application that qualifies for deletion. |
-| PKG-01 | Packages | Warning | Package with no programs and no references. |
-| PKG-02 | Packages | Warning | Package with programs that nothing deploys or references. |
-| PKG-03 | Packages | Error | Program with a broken run-another-program-first chain. |
-| CNT-01 | Content | Warning | Content failed on one or more distribution points. |
-| CNT-02 | Content | Info | Content distribution in progress beyond threshold. |
-| CNT-03 | Content | Error | Deployed content on no distribution point. |
-| SUP-01 | Relationships | Error | Supersedence referencing a deleted application. |
-| SUP-02 | Relationships | Error | Circular supersedence chain. |
-| SUP-03 | Relationships | Warning | Superseding application disabled. |
-| SUP-04 | Relationships | Warning | Supersedence target retired or expired. |
-| DEP-01 | Relationships | Error | Dependency referencing a deleted application. |
-| DEP-02 | Relationships | Error | Circular dependency. |
-| DEP-03 | Relationships | Warning | Dependency target disabled. |
-| DEP-04 | Relationships | Warning | Dependency target retired or expired. |
-| DEP-05 | Relationships | Info | Dependency target reports no packaged content. |
-| REL-01 | Relationships | Info | Application relationships without manufacturer metadata. |
-| DEV-01 | Devices | Warning | Inactive devices beyond threshold. |
-| DEV-02 | Devices | Warning | Duplicate device records. |
-| DEV-03 | Devices | Info | Clients below the newest client version. |
-| BND-01 | Boundaries | Warning | Boundary in no boundary group. |
-| BND-02 | Boundaries | Warning | Boundary group with no site systems. |
-| BND-03 | Boundaries | Info | Overlapping IP-range boundaries. |
-| TSQ-01 | Task Sequences | Error | Task sequence referencing deleted content. |
-| TSQ-02 | Task Sequences | Warning | Boot image or driver package referenced by nothing. |
-| TSQ-03 | Task Sequences | Warning | Application in a task sequence without the task sequence install setting. |
-| TSQ-04 | Task Sequences | Error | Application in a task sequence with content on no distribution point. |
-| TSQ-05 | Task Sequences | Warning | Task sequence installs a retired or superseded application. |
-| TSQ-06 | Task Sequences | Warning | Stale reference rows of a task sequence that the site does not return. |
-| TSQ-07 | Task Sequences | Warning | Task sequence that nothing deploys or references. |
-| UPD-01 | Updates | Warning | Software update group with a high expired-update ratio. |
-| UPD-03 | Updates | Warning | Automatic deployment rule disabled, stale, or erroring. |
-| UPD-06 | Updates | Error | Stopped Software Update Point Service. |
-| MNT-01 | Site | Info | Recommended maintenance tasks disabled. |
-| MNT-02 | Site | Warning | Site backup task disabled. |
-| COL-01 | Collections | Info | Empty collection nothing references. |
-| COL-02 | Collections | Warning | Deployment targeting an empty collection. |
-| COL-03 | Collections | Warning | Incremental-evaluation collection count over ceiling. |
-| COL-04 | Collections | Warning | Collection evaluation run time over threshold. |
-| COL-05 | Collections | Warning | Sub-daily full evaluation on an incremental collection. |
-| COL-06 | Collections | Info | Scheduled evaluation on a direct-rule-only collection. |
-| COL-07 | Collections | Warning | Include/exclude reference chain over depth threshold. |
-| COL-08 | Collections | Error | Circular collection reference. |
-| COL-09 | Collections | Info | Full-update start-time hot spot. |
-| DPL-01 | Deployments | Info | Deployment past its expiration time. |
-| DPL-02 | Deployments | Error | Required deployment past deadline with high failures. |
-| COL-10 | Collections | Info | Expired one-time maintenance window. |
-| DPL-03 | Deployments | Info | Available deployment with no takers. |
-| DPL-04 | Deployments | Warning | Required deployment to a built-in all-resources collection. |
-| DPL-05 | Deployments | Warning | Deployment of a disabled task sequence or program. |
-| DPL-06 | Deployments | Info | Deployment created more than the age threshold ago. |
-| UPD-04 | Updates | Warning | Software update group over the per-deployment update limit. |
-| UPD-05 | Updates | Info | Deployment package holding expired update content. |
-| DPT-01 | Distribution Points | Warning | Distribution point in no boundary group. |
-| DPT-02 | Distribution Points | Info | Distribution point group with no members. |
-| DPT-03 | Distribution Points | Info | Distribution Point Without Windows LEDBAT. Optional. |
-| DPT-04 | Distribution Points | Info | Distribution Point Content Validation on Demand. Optional. |
-| CFG-01 | Compliance | Info | Configuration baseline deployed nowhere. |
-| CFG-02 | Compliance | Info | Configuration item in no baseline. |
-| CFG-03 | Compliance | Info | Custom client settings deployed to no collection. |
-| DRV-01 | Drivers | Info | Driver in no driver package or boot image. |
-| SEC-01 | Security | Warning | Administrative user with a deleted directory account. |
+| APP-01 | Applications | Warning | Application with No Deployments or References |
+| APP-02 | Applications | Error | Retired Application Still Deployed |
+| APP-03 | Applications | Warning | Superseded Application Still Deployed |
+| APP-04 | Applications | Warning | Deployment Type Content Source Missing or Unreachable |
+| APP-05 | Applications | Info | Application with Old Revisions |
+| APP-07 | Applications | Warning | Retired Application That Still Supersedes or Depends on an Application |
+| APP-08 | Applications | Info | Superseded Application That Qualifies for Deletion |
+| PKG-01 | Packages | Warning | Package with No Programs and No References |
+| PKG-02 | Packages | Warning | Package with Programs That Nothing Deploys or References |
+| PKG-03 | Packages | Error | Program with a Broken Run-Another-Program-First Chain |
+| CNT-01 | Content | Warning | Content Failed on One or More Distribution Points |
+| CNT-02 | Content | Info | Content Distribution in Progress Beyond Threshold |
+| CNT-03 | Content | Error | Deployed Content on No Distribution Point |
+| SUP-01 | Relationships | Error | Supersedence Referencing a Deleted Application |
+| SUP-02 | Relationships | Error | Circular Supersedence Chain |
+| SUP-03 | Relationships | Warning | Superseding Application Disabled |
+| SUP-04 | Relationships | Warning | Supersedence Target Retired or Expired |
+| DEP-01 | Relationships | Error | Dependency Referencing a Deleted Application |
+| DEP-02 | Relationships | Error | Circular Dependency |
+| DEP-03 | Relationships | Warning | Dependency Target Disabled |
+| DEP-04 | Relationships | Warning | Dependency Target Retired or Expired |
+| DEP-05 | Relationships | Info | Dependency Target Reports No Packaged Content |
+| REL-01 | Relationships | Info | Application Relationships Without Manufacturer Metadata |
+| DEV-01 | Devices | Warning | Inactive Devices Beyond Threshold |
+| DEV-02 | Devices | Warning | Duplicate Device Records |
+| DEV-03 | Devices | Info | Clients Below the Newest Client Version |
+| BND-01 | Boundaries | Warning | Boundary in No Boundary Group |
+| BND-02 | Boundaries | Warning | Boundary Group with No Site Systems |
+| BND-03 | Boundaries | Info | Overlapping IP-Range Boundaries |
+| TSQ-01 | Task Sequences | Error | Task Sequence Referencing Deleted Content |
+| TSQ-02 | Task Sequences | Warning | Boot Image or Driver Package Referenced by Nothing |
+| TSQ-03 | Task Sequences | Warning | Application in a Task Sequence Without the Task Sequence Install Setting |
+| TSQ-04 | Task Sequences | Error | Application in a Task Sequence with Content on No Distribution Point |
+| TSQ-05 | Task Sequences | Warning | Task Sequence Installs a Retired or Superseded Application |
+| TSQ-06 | Task Sequences | Warning | Stale Reference Rows of a Task Sequence That the Site Does Not Return |
+| TSQ-07 | Task Sequences | Warning | Task Sequence That Nothing Deploys or References |
+| UPD-01 | Updates | Warning | Software Update Group with a High Expired-Update Ratio |
+| UPD-03 | Updates | Warning | Automatic Deployment Rule Disabled, Stale, or Erroring |
+| UPD-06 | Updates | Error | Stopped Software Update Point Service |
+| MNT-01 | Site | Info | Recommended Maintenance Tasks Disabled |
+| MNT-02 | Site | Warning | Site Backup Task Disabled |
+| COL-01 | Collections | Info | Empty Collection Nothing References |
+| COL-02 | Collections | Warning | Deployment Targeting an Empty Collection |
+| COL-03 | Collections | Warning | Incremental-Evaluation Collection Count Over Ceiling |
+| COL-04 | Collections | Warning | Collection Evaluation Run Time Over Threshold |
+| COL-05 | Collections | Warning | Sub-Daily Full Evaluation on an Incremental Collection |
+| COL-06 | Collections | Info | Scheduled Evaluation on a Direct-Rule-Only Collection |
+| COL-07 | Collections | Warning | Include/Exclude Reference Chain Over Depth Threshold |
+| COL-08 | Collections | Error | Circular Collection Reference |
+| COL-09 | Collections | Info | Full-Update Start-Time Hot Spot |
+| DPL-01 | Deployments | Info | Deployment Past Its Expiration Time |
+| DPL-02 | Deployments | Error | Required Deployment Past Deadline with High Failures |
+| COL-10 | Collections | Info | Expired One-Time Maintenance Window |
+| DPL-03 | Deployments | Info | Available Deployment with No Takers |
+| DPL-04 | Deployments | Warning | Required Deployment to a Built-In All-Resources Collection |
+| DPL-05 | Deployments | Warning | Deployment of a Disabled Task Sequence or Program |
+| DPL-06 | Deployments | Info | Deployment Created More Than the Age Threshold Ago |
+| UPD-04 | Updates | Warning | Software Update Group Over the Per-Deployment Update Limit |
+| UPD-05 | Updates | Info | Deployment Package Holding Expired Update Content |
+| DPT-01 | Distribution Points | Warning | Distribution Point in No Boundary Group |
+| DPT-02 | Distribution Points | Info | Distribution Point Group with No Members |
+| DPT-03 | Distribution Points | Info | Distribution Point Without Windows LEDBAT |
+| DPT-04 | Distribution Points | Info | Distribution Point Content Validation on Demand |
+| CFG-01 | Compliance | Info | Configuration Baseline Deployed Nowhere |
+| CFG-02 | Compliance | Info | Configuration Item in No Baseline |
+| CFG-03 | Compliance | Info | Custom Client Settings Deployed to No Collection |
+| DRV-01 | Drivers | Info | Driver in No Driver Package or Boot Image |
+| SEC-01 | Security | Warning | Administrative User with a Deleted Directory Account |
 
 Severity is **Error**, **Warning** or **Info**.
 

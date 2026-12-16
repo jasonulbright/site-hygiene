@@ -18,7 +18,7 @@ if (-not $guard.Allowed) { throw ('This tool opens windows and does not run here
 Import-AppModule
 $shell = [System.IO.File]::ReadAllText((Join-Path $script:AppRoot $script:AppConfig.Shell))
 $dialogXaml = [regex]::Match($shell, "(?s)@'\s*(<Controls:MetroWindow.*?)\s*'@").Groups[1].Value
-$scopes = @(Get-HygieneScanScope | ForEach-Object { if ($_.Slow) { '{0} (slow)' -f $_.Title } else { $_.Title } })
+$scopes = @(Get-HygieneScanScope | ForEach-Object { if ($_.Slow) { '{0} (Slow)' -f $_.Title } else { $_.Title } })
 try {
     foreach ($dark in $true, $false) {
         $theme = if ($dark) { 'dark' } else { 'light' }

@@ -528,7 +528,7 @@ function Get-RelationshipAppLines {
         ('{0}  (CI_ID {1})' -f $app.Name, $app.CI_ID),
         ('Version:        {0}' -f $app.SoftwareVersion),
         ('Manufacturer:   {0}' -f $(if ($app.Manufacturer) { $app.Manufacturer } else { '(not set)' })),
-        ('Enabled:        {0}    Retired: {1}    Has content: {2}' -f $app.IsEnabled, $app.IsExpired, $app.HasContent),
+        ('Enabled:        {0}    Retired: {1}    Has Content: {2}' -f $app.IsEnabled, $app.IsExpired, $app.HasContent),
         ('Outgoing:       {0} supersedence, {1} dependency' -f @($out | Where-Object { $_.Kind -eq 'Supersedence' }).Count, @($out | Where-Object { $_.Kind -eq 'Dependency' }).Count),
         ('Incoming:       {0} supersedence, {1} dependency' -f @($in | Where-Object { $_.Kind -eq 'Supersedence' }).Count, @($in | Where-Object { $_.Kind -eq 'Dependency' }).Count)
     )
@@ -694,19 +694,19 @@ $gridFindings.Add_SelectionChanged({
     }
     $lines = @(
         ('{0}  [{1}]  {2}' -f $row.CheckId, $row.Severity, $row.ObjectName),
-        ('Object type:    {0}' -f $row.ObjectType)
+        ('Object Type:    {0}' -f $row.ObjectType)
     )
-    if ($row.ObjectId) { $lines += ('Object id:      {0}' -f $row.ObjectId) }
+    if ($row.ObjectId) { $lines += ('Object ID:      {0}' -f $row.ObjectId) }
     $lines += ''
     $lines += ('Evidence:       {0}' -f $row.Evidence)
     $lines += ''
     $lines += ('Recommendation: {0}' -f $row.Recommendation)
     if ($row.FixScript) {
         $lines += ''
-        $lines += $(if (Test-HygieneFixExecutable -FixScript $row.FixScript) { 'Fix script (Run Fix executes exactly this):' } else { 'Fix guidance (display-only, nothing to execute):' })
+        $lines += $(if (Test-HygieneFixExecutable -FixScript $row.FixScript) { 'Fix Script (Run Fix executes exactly this):' } else { 'Fix Guidance (display-only, nothing to execute):' })
         $lines += ('  {0}' -f $row.FixScript)
     }
-    if ($row.FixState) { $lines += ''; $lines += ('Fix state:      {0}' -f $row.FixState) }
+    if ($row.FixState) { $lines += ''; $lines += ('Fix State:      {0}' -f $row.FixState) }
     $txtFindingDetail.Text = $lines -join [Environment]::NewLine
     $btnRunFix.IsEnabled = (@(Get-RunnableSelection).Count -gt 0)
 })
@@ -1048,7 +1048,7 @@ function Invoke-Scan {
 
             $gridSummary.ItemsSource = $script:SummaryRows
             $txtDatasetNotes.Text = if ($script:DatasetNotes.Count -gt 0) {
-                "Dataset notes:`r`n" + (($script:DatasetNotes | ForEach-Object { "  - $_" }) -join "`r`n")
+                "Dataset Notes:`r`n" + (($script:DatasetNotes | ForEach-Object { "  - $_" }) -join "`r`n")
             } else { 'All datasets loaded cleanly.' }
 
             Update-Filter
@@ -1366,8 +1366,8 @@ function Update-StatusBarSummary {
 # =============================================================================
 $script:TrendMetrics = @(
     @{ Label = 'Deployment Compliance %';     Column = 'CompliancePct' },
-    @{ Label = 'Deployments With Errors';     Column = 'DeploymentFailed' },
-    @{ Label = 'Content Items With Issues';   Column = 'ContentIssues' },
+    @{ Label = 'Deployments with Errors';     Column = 'DeploymentFailed' },
+    @{ Label = 'Content Items with Issues';   Column = 'ContentIssues' },
     @{ Label = 'Failed DP-Content Pairs';     Column = 'ContentFailedPairs' },
     @{ Label = 'DPs Critical';                Column = 'DPOffline' },
     @{ Label = 'DPs Degraded';                Column = 'DPDegraded' },
@@ -1885,7 +1885,7 @@ function Show-ExportSaveDialog {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Modal dialog; reads as one action.')]
     param([Parameter(Mandatory)][string]$Extension, [Parameter(Mandatory)][string]$Name)
     $sfd = New-Object Microsoft.Win32.SaveFileDialog
-    $sfd.Filter = $(if ($Extension -eq 'csv') { 'CSV files (*.csv)|*.csv' } else { 'HTML files (*.html)|*.html' })
+    $sfd.Filter = $(if ($Extension -eq 'csv') { 'CSV Files (*.csv)|*.csv' } else { 'HTML Files (*.html)|*.html' })
     $sfd.FileName = ('SiteHygiene-{0}-{1}.{2}' -f $Name, (Get-Date -Format 'yyyyMMdd-HHmmss'), $Extension)
     $reportsDir = $script:ReportsDir
     if (-not (Test-Path -LiteralPath $reportsDir)) { New-Item -ItemType Directory -Path $reportsDir -Force | Out-Null }
@@ -2373,7 +2373,7 @@ function Show-OptionsDialog {
     $savedScopes = @(@($global:Prefs['ScanScopes']) | Where-Object { $_ })
     $scopeBoxes = @(Get-HygieneScanScope | ForEach-Object {
         $cb = New-Object System.Windows.Controls.CheckBox
-        $cb.Content   = $(if ($_.Slow) { '{0} (slow)' -f $_.Title } else { $_.Title })
+        $cb.Content   = $(if ($_.Slow) { '{0} (Slow)' -f $_.Title } else { $_.Title })
         $cb.Tag       = $_.Id
         $cb.ToolTip   = $(if ($_.Slow) { 'Include this area in a scan; it reads the site once for each object.' } else { 'Include this area in a scan.' })
         $cb.FontSize  = 12
@@ -2599,7 +2599,7 @@ function Show-SupersedenceFixDialog {
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Application" Width="*" Binding="{Binding ApplicationName}"/>
                 <DataGridTextColumn Header="Deployment Type" Width="*" Binding="{Binding DeploymentTypeName}"/>
-                <DataGridTextColumn Header="Reference To Deleted Application" Width="3*" Binding="{Binding Reference}"/>
+                <DataGridTextColumn Header="Reference to Deleted Application" Width="3*" Binding="{Binding Reference}"/>
                 <DataGridTextColumn Header="Result" Width="*" Binding="{Binding Result}"/>
             </DataGrid.Columns>
         </DataGrid>
@@ -2825,7 +2825,7 @@ function Show-BlockersDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="What Blocks The Delete"
+    Title="What Blocks the Delete"
     Width="900" Height="460" MinWidth="560" MinHeight="300"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     GlowBrush="{DynamicResource MahApps.Brushes.Accent}"

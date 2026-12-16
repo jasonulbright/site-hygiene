@@ -65,7 +65,7 @@ Section 'show blockers' {
     try { Select-El $x } catch { continue }
     Start-Sleep -Milliseconds 400
     if (-not (Get-El $win 'btnShowBlockers').Current.IsEnabled) { continue }
-    Click-El (Get-El $win 'btnShowBlockers'); $d = Find-Last 'What Blocks The Delete' 15
+    Click-El (Get-El $win 'btnShowBlockers'); $d = Find-Last 'What Blocks the Delete' 15
     $sum = Get-ElText (Get-El $d 'txtSummary')
     if ($sum -match 'blocks the delete') { Start-Sleep -Milliseconds 500; Shot $d 'show-blockers'; $shot = $true }
     Click-El (Get-El $d 'btnClose'); Start-Sleep -Seconds 1

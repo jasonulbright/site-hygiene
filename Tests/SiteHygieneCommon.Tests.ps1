@@ -829,7 +829,7 @@ Describe 'Export-HygieneCsv / Export-HygieneHtml / New-HygieneSummaryText' {
 
     It 'summary text counts severities and carries dataset notes' {
         $text = New-HygieneSummaryText -Findings $script:sampleFindings -DatasetNotes @('Dependency relations unavailable')
-        $text | Should -Match 'Total findings: 1'
+        $text | Should -Match 'Total Findings: 1'
         $text | Should -Match 'Error: 1'
         $text | Should -Match 'Dependency relations unavailable'
     }
@@ -1101,6 +1101,24 @@ Describe 'Invoke-HygieneScan with relationship data' {
         $data = New-HygData
         $rel = New-HygRelData -Apps @((New-HygRelApp -CI_ID 1 -Name 'A' -Model 'S/A'))
         @(Invoke-HygieneScan -Data $data -RelationshipData $rel -Scopes 'AppRelationships' -RelationshipDataFailed | Where-Object { $_.ObjectName -like 'Check * skipped' }).Count | Should -Be 0
+    }
+}
+
+Describe 'Saved data from a version with sentence case names' {
+    It 'matches a saved scan and a saved suppression, because neither holds a check name or an area name' {
+        $path = Join-Path $TestDrive 'old-lastscan.json'
+        '{"SchemaVersion":1,"ScanTime":"2026-12-14T10:00:00","Findings":[{"CheckId":"APP-02","Severity":"Error","ObjectType":"Application","ObjectId":"42","ObjectName":"Zombie","Evidence":"x"}]}' | Set-Content -LiteralPath $path -Encoding UTF8
+        $current = New-HygieneFinding -CheckId 'APP-02' -Severity Error -Category 'Applications' -ObjectType 'Application' -ObjectId '42' -ObjectName 'Zombie' -Evidence 'x' -Recommendation 'y'
+        $delta = Get-HygieneScanDelta -Findings @($current) -Previous (Read-HygieneScanResult -Path $path)
+        $delta.NewKeys.Count | Should -Be 0
+        @($delta.Resolved).Count | Should -Be 0
+        Get-HygieneSuppressionKey -Finding $current | Should -Be 'APP-02|Application|42|Zombie'
+    }
+
+    It 'keeps the scan area ids that the preferences save' {
+        @(Get-HygieneScanScope | ForEach-Object { $_.Id }) | Should -Be @('Applications', 'AppRelationships', 'Content', 'Packages', 'Collections', 'CollectionSchedules',
+            'Deployments', 'Devices', 'Boundaries', 'TaskSequences', 'Updates', 'UpdateContent', 'DistributionPoints', 'Compliance', 'Drivers', 'Security',
+            'MaintenanceWindows', 'Site', 'SoftwareUpdatePoints', 'DpLedbat', 'DpContentValidation')
     }
 }
 
