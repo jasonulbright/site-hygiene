@@ -109,6 +109,7 @@ function Get-HygieneCheckCatalog {
         [pscustomobject]@{ Id = 'TSQ-07'; Category = 'Task Sequences'; Severity = 'Warning'; Title = 'Task sequence that nothing deploys or references' }
         [pscustomobject]@{ Id = 'UPD-01'; Category = 'Updates';      Severity = 'Warning'; Title = 'Software update group with a high expired-update ratio' }
         [pscustomobject]@{ Id = 'UPD-03'; Category = 'Updates';      Severity = 'Warning'; Title = 'Automatic deployment rule disabled, stale, or erroring' }
+        [pscustomobject]@{ Id = 'UPD-06'; Category = 'Updates';      Severity = 'Error';   Title = 'Stopped Software Update Point Service' }
         [pscustomobject]@{ Id = 'MNT-01'; Category = 'Site';         Severity = 'Info';    Title = 'Recommended maintenance tasks disabled' }
         [pscustomobject]@{ Id = 'MNT-02'; Category = 'Site';         Severity = 'Warning'; Title = 'Site backup task disabled' }
         [pscustomobject]@{ Id = 'COL-01'; Category = 'Collections';  Severity = 'Info';    Title = 'Empty collection nothing references' }
@@ -131,6 +132,8 @@ function Get-HygieneCheckCatalog {
         [pscustomobject]@{ Id = 'UPD-05'; Category = 'Updates';      Severity = 'Info';    Title = 'Deployment package holding expired update content' }
         [pscustomobject]@{ Id = 'DPT-01'; Category = 'Distribution Points'; Severity = 'Warning'; Title = 'Distribution point in no boundary group' }
         [pscustomobject]@{ Id = 'DPT-02'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution point group with no members' }
+        [pscustomobject]@{ Id = 'DPT-03'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution Point Without Windows LEDBAT' }
+        [pscustomobject]@{ Id = 'DPT-04'; Category = 'Distribution Points'; Severity = 'Info';    Title = 'Distribution Point Content Validation on Demand' }
         [pscustomobject]@{ Id = 'CFG-01'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration baseline deployed nowhere' }
         [pscustomobject]@{ Id = 'CFG-02'; Category = 'Compliance';   Severity = 'Info';    Title = 'Configuration item in no baseline' }
         [pscustomobject]@{ Id = 'CFG-03'; Category = 'Compliance';   Severity = 'Info';    Title = 'Custom client settings deployed to no collection' }
@@ -215,29 +218,33 @@ function New-HygieneFinding {
 function Get-HygieneScanScope {
     <#
     .SYNOPSIS
-        Returns the selectable scan scopes: Id, Title, Slow. A scope marked
-        Slow costs one provider round-trip per object instead of one query
-        per dataset.
+        Returns the selectable scan scopes: Id, Title, Slow, Optional. A scope
+        marked Slow costs one provider round-trip per object instead of one
+        query per dataset. A scope marked Optional depends on the environment:
+        a scan runs it only when the caller names it.
     #>
     return @(
-        [pscustomobject]@{ Id = 'Applications';        Title = 'Applications';                                Slow = $false }
-        [pscustomobject]@{ Id = 'AppRelationships';    Title = 'Application relationships and content paths'; Slow = $true }
-        [pscustomobject]@{ Id = 'Content';             Title = 'Content distribution';                        Slow = $false }
-        [pscustomobject]@{ Id = 'Packages';            Title = 'Packages';                                    Slow = $false }
-        [pscustomobject]@{ Id = 'Collections';         Title = 'Collections';                                 Slow = $false }
-        [pscustomobject]@{ Id = 'CollectionSchedules'; Title = 'Collection evaluation schedules';             Slow = $true }
-        [pscustomobject]@{ Id = 'Deployments';         Title = 'Deployments';                                 Slow = $false }
-        [pscustomobject]@{ Id = 'Devices';             Title = 'Devices';                                     Slow = $false }
-        [pscustomobject]@{ Id = 'Boundaries';          Title = 'Boundaries';                                  Slow = $false }
-        [pscustomobject]@{ Id = 'TaskSequences';       Title = 'Task sequences';                              Slow = $false }
-        [pscustomobject]@{ Id = 'Updates';             Title = 'Software updates';                            Slow = $false }
-        [pscustomobject]@{ Id = 'UpdateContent';       Title = 'Software update package content';             Slow = $false }
-        [pscustomobject]@{ Id = 'DistributionPoints';  Title = 'Distribution points';                         Slow = $false }
-        [pscustomobject]@{ Id = 'Compliance';          Title = 'Compliance and client settings';              Slow = $false }
-        [pscustomobject]@{ Id = 'Drivers';             Title = 'Drivers';                                     Slow = $false }
-        [pscustomobject]@{ Id = 'Security';            Title = 'Administrative users';                        Slow = $false }
-        [pscustomobject]@{ Id = 'MaintenanceWindows';  Title = 'Maintenance windows';                         Slow = $true }
-        [pscustomobject]@{ Id = 'Site';                Title = 'Site maintenance';                            Slow = $false }
+        [pscustomobject]@{ Id = 'Applications';        Title = 'Applications';                                Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'AppRelationships';    Title = 'Application relationships and content paths'; Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'Content';             Title = 'Content distribution';                        Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Packages';            Title = 'Packages';                                    Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Collections';         Title = 'Collections';                                 Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'CollectionSchedules'; Title = 'Collection evaluation schedules';             Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'Deployments';         Title = 'Deployments';                                 Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Devices';             Title = 'Devices';                                     Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Boundaries';          Title = 'Boundaries';                                  Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'TaskSequences';       Title = 'Task sequences';                              Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Updates';             Title = 'Software updates';                            Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'UpdateContent';       Title = 'Software update package content';             Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'DistributionPoints';  Title = 'Distribution points';                         Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Compliance';          Title = 'Compliance and client settings';              Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Drivers';             Title = 'Drivers';                                     Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'Security';            Title = 'Administrative users';                        Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'MaintenanceWindows';  Title = 'Maintenance windows';                         Slow = $true; Optional = $false }
+        [pscustomobject]@{ Id = 'Site';                Title = 'Site maintenance';                            Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'SoftwareUpdatePoints'; Title = 'Software Update Point Services';            Slow = $false; Optional = $false }
+        [pscustomobject]@{ Id = 'DpLedbat';            Title = 'Distribution Point LEDBAT (Optional)';       Slow = $false; Optional = $true }
+        [pscustomobject]@{ Id = 'DpContentValidation'; Title = 'Distribution Point Content Validation (Optional)'; Slow = $false; Optional = $true }
     )
 }
 
@@ -292,6 +299,9 @@ function Get-HygScanPlan {
         @{ Id = 'SEC-01'; Scopes = @('Security'); Requires = @('AdminUsers'); Run = { param($d) Test-HygAdminDeletedAccount -Data $d } }
         @{ Id = 'COL-10'; Scopes = @('MaintenanceWindows'); Requires = @('MaintenanceWindows','CollectionsWithSettings','Collections'); Run = { param($d) Test-HygMaintenanceWindowExpired -Data $d } }
         @{ Id = 'MNT';    Scopes = @('Site'); Requires = @('MaintenanceTasks'); Run = { param($d) Test-HygMaintenanceTasks -Data $d } }
+        @{ Id = 'UPD-06'; Scopes = @('SoftwareUpdatePoints'); Requires = @('SoftwareUpdatePointServices'); Run = { param($d) Test-HygSoftwareUpdatePointService -Data $d } }
+        @{ Id = 'DPT-03'; Scopes = @('DpLedbat'); Requires = @('DistributionPointSettings'); Run = { param($d) Test-HygDistributionPointLedbat -Data $d } }
+        @{ Id = 'DPT-04'; Scopes = @('DpContentValidation'); Requires = @('DistributionPointSettings','DistributionPointContent'); Run = { param($d) Test-HygDistributionPointValidation -Data $d } }
         # $args-based: these only consume the third runner argument.
         @{ Id = 'SUP/DEP/REL'; Scopes = @('AppRelationships'); Requires = @(); NeedsRelationships = $true; Run = { Test-HygRelationshipChecks -RelationshipData $args[2] } }
         @{ Id = 'APP-04';      Scopes = @('AppRelationships'); Requires = @(); NeedsRelationships = $true; Run = { Test-HygAppContentPath -RelationshipData $args[2] } }
@@ -329,10 +339,50 @@ function Resolve-HygScanScope {
     param([string[]]$Scopes)
     $all = @(Get-HygieneScanScope | ForEach-Object { $_.Id })
     $picked = @($Scopes | Where-Object { $_ })
-    if ($picked.Count -eq 0) { return $all }
+    # No scope named means each scope that is not optional.
+    if ($picked.Count -eq 0) { return @(Get-HygieneScanScope | Where-Object { -not $_.Optional } | ForEach-Object { $_.Id }) }
     $unknown = @($picked | Where-Object { $_ -notin $all })
     if ($unknown.Count -gt 0) { throw ("Unknown scan scope(s): {0}. Valid: {1}" -f ($unknown -join ', '), ($all -join ', ')) }
     return $picked
+}
+
+function Resolve-HygieneScanSelection {
+    <#
+    .SYNOPSIS
+        The scopes that a scan runs for the saved prefs.
+
+    .DESCRIPTION
+        ScanScopes holds the areas that are not optional; empty means each of
+        them. OptionalScanScopes holds the optional areas that the admin
+        turned on; empty means none. IsFull is true when each area that is not
+        optional runs: only then is the result comparable with the saved scan.
+    #>
+    [OutputType([pscustomobject])]
+    param([Parameter(Mandatory)][hashtable]$Prefs)
+
+    $default = @(Get-HygieneScanScope | Where-Object { -not $_.Optional } | ForEach-Object { $_.Id })
+    $optional = @(Get-HygieneScanScope | Where-Object { $_.Optional } | ForEach-Object { $_.Id })
+    $picked = @(@($Prefs['ScanScopes']) | Where-Object { $_ -in $default })
+    if ($picked.Count -eq 0) { $picked = $default }
+    $extra = @(@($Prefs['OptionalScanScopes']) | Where-Object { $_ -in $optional })
+    return [pscustomobject]@{
+        Scopes   = @($picked) + @($extra)
+        IsFull   = ($picked.Count -eq $default.Count)
+        Optional = @($extra)
+    }
+}
+
+function Get-HygieneOptionalCheckId {
+    <#
+    .SYNOPSIS
+        The catalog ids of the checks that only an optional scope runs.
+    #>
+    [OutputType([string[]])]
+    param()
+    $optional = @(Get-HygieneScanScope | Where-Object { $_.Optional } | ForEach-Object { $_.Id })
+    foreach ($check in (Get-HygScanPlan)) {
+        if (@($check.Scopes | Where-Object { $_ -notin $optional }).Count -eq 0) { Get-HygCheckCoverage -PlanId $check.Id }
+    }
 }
 
 function Get-HygieneRequiredDataset {
@@ -821,6 +871,23 @@ function Get-HygieneData {
         DistributionPointGroups = @{ Label = 'distribution point groups'; Run = {
             Invoke-CMWmiQuery -Query 'SELECT GroupID, Name, MembersCount, AssignedContentCount FROM SMS_DPGroupInfo' -Option Fast -ErrorAction Stop | ForEach-Object {
                 [pscustomobject]@{ GroupID = [string]$_.GroupID; Name = [string]$_.Name; MembersCount = [int]$_.MembersCount; AssignedContentCount = [int]$_.AssignedContentCount }
+            }
+        } }
+        DistributionPointSettings = @{ Label = 'distribution point settings'; Run = {
+            Invoke-CMWmiQuery -Query 'SELECT ServerName, NALPath, SiteCode, ResourceType, EnableLEDBAT, HealthCheckEnabled FROM SMS_DistributionPointInfo' -Option Fast -ErrorAction Stop | ForEach-Object {
+                [pscustomobject]@{ Name = ([string]$_.ServerName).TrimStart('\'); NALPath = [string]$_.NALPath; SiteCode = [string]$_.SiteCode; ResourceType = [string]$_.ResourceType; LedbatEnabled = [bool]$_.EnableLEDBAT; ValidationScheduled = [bool]$_.HealthCheckEnabled }
+            }
+        } }
+        DistributionPointContent = @{ Label = 'content of the distribution points'; Run = {
+            Invoke-CMWmiQuery -Query 'SELECT PackageID, ServerNALPath FROM SMS_DistributionPoint' -Option Fast -ErrorAction Stop | ForEach-Object {
+                [pscustomobject]@{ PackageID = [string]$_.PackageID; NALPath = [string]$_.ServerNALPath }
+            }
+        } }
+        SoftwareUpdatePointServices = @{ Label = 'software update point services'; FailureHint = 'UPD-06 is skipped'; Run = {
+            # One service query for each software update point server. The query reads only.
+            foreach ($server in @(Get-CMSoftwareUpdatePoint -AllSite -ErrorAction Stop | ForEach-Object { ([string]$_.NetworkOSPath).TrimStart('\') } | Sort-Object -Unique)) {
+                & $pace
+                Get-HygSoftwareUpdatePointState -ServerName $server
             }
         } }
         Baselines = @{ Label = 'configuration baselines'; Run = {
@@ -2933,6 +3000,210 @@ function Test-HygDistributionPointChecks {
 }
 
 # ---------------------------------------------------------------------------
+# Distribution point options (DPT-03, DPT-04)
+# ---------------------------------------------------------------------------
+# Both checks are optional: whether LEDBAT or a content validation is wanted depends on the network and the traffic
+# shaping of the site.
+
+function Test-HygDistributionPointLedbat {
+    <#
+    .SYNOPSIS
+        DPT-03: Windows distribution points whose LEDBAT option is off.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    foreach ($dp in @($Data.DistributionPointSettings)) {
+        if (-not $dp -or $dp.LedbatEnabled -or $dp.ResourceType -ne 'Windows NT Server') { continue }
+        $name = ConvertTo-HygQuotedLiteral $dp.Name
+        $site = ConvertTo-HygQuotedLiteral $dp.SiteCode
+        New-HygieneFinding -CheckId 'DPT-03' -Severity Info -Category 'Distribution Points' `
+            -ObjectType 'DistributionPoint' -ObjectId ([string]$dp.NALPath) -ObjectName $dp.Name `
+            -Evidence "The distribution point setting 'Adjust the download speed to use the unused network bandwidth (Windows LEDBAT)' is off." `
+            -Recommendation 'Turn it on only if content downloads from this server must yield to other traffic and no other traffic shaping tool does that. LEDBAT needs Windows Server 2016 with current updates, or later. To turn it off again, run the same command with -EnableLedbat $false.' `
+            -FixScript ("Set-CMDistributionPoint -SiteSystemServerName '{0}' -SiteCode '{1}' -EnableLedbat `$true -ErrorAction Stop" -f $name, $site)
+    }
+}
+
+function Test-HygDistributionPointValidation {
+    <#
+    .SYNOPSIS
+        DPT-04: distribution points with content, with the state of the content validation schedule.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    $counts = @{}
+    foreach ($row in @($Data.DistributionPointContent)) {
+        if ($row) { $counts[[string]$row.NALPath] = 1 + [int]$counts[[string]$row.NALPath] }
+    }
+    foreach ($dp in @($Data.DistributionPointSettings)) {
+        if (-not $dp -or $dp.ResourceType -ne 'Windows NT Server') { continue }
+        $count = [int]$counts[[string]$dp.NALPath]
+        if ($count -eq 0) { continue }
+        $schedule = $(if ($dp.ValidationScheduled) { 'on' } else { 'off' })
+        New-HygieneFinding -CheckId 'DPT-04' -Severity Info -Category 'Distribution Points' `
+            -ObjectType 'DistributionPoint' -ObjectId ([string]$dp.NALPath) -ObjectName $dp.Name `
+            -Evidence ('The distribution point has {0} content item(s). Its content validation schedule is {1}.' -f $count, $schedule) `
+            -Recommendation 'Validate the content now only if the server can take the disk and processor load. Results show in Monitoring > Distribution Status > Content Status.' `
+            -FixScript ("Start-HygieneContentValidation -ServerName '{0}'" -f (ConvertTo-HygQuotedLiteral $dp.Name))
+    }
+}
+
+function Start-HygieneContentValidation {
+    <#
+    .SYNOPSIS
+        Asks the site to validate each content item of one distribution point.
+
+    .DESCRIPTION
+        Calls the VerifyPackage method of SMS_DistributionPoint once for each content item. The distribution point
+        calculates the file hashes; the results show in Content Status. A content item that the site refuses does not
+        stop the others, and the function throws at the end when one was refused.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)][string]$ServerName)
+
+    $dp = @(Invoke-CMWmiQuery -Query 'SELECT ServerName, NALPath FROM SMS_DistributionPointInfo' -Option Fast -ErrorAction Stop |
+        Where-Object { ([string]$_.ServerName).TrimStart('\') -eq $ServerName })
+    if ($dp.Count -ne 1) { throw ('The distribution point {0} was not found in the site.' -f $ServerName) }
+    $nalPath = [string]$dp[0].NALPath
+    $content = @(Invoke-CMWmiQuery -Query 'SELECT PackageID, ServerNALPath FROM SMS_DistributionPoint' -Option Fast -ErrorAction Stop |
+        Where-Object { [string]$_.ServerNALPath -eq $nalPath } | ForEach-Object { [string]$_.PackageID } | Sort-Object -Unique)
+    if ($content.Count -eq 0) { return ('{0} has no content to validate.' -f $ServerName) }
+    if (-not $PSCmdlet.ShouldProcess($ServerName, ('Validate {0} content item(s)' -f $content.Count))) { return }
+
+    $refused = New-Object System.Collections.Generic.List[string]
+    foreach ($packageId in $content) {
+        try {
+            $answer = Invoke-CMWmiMethod -ClassName 'SMS_DistributionPoint' -MethodName 'VerifyPackage' -Parameter @{ PackageId = $packageId; NALPath = $nalPath } -ErrorAction Stop
+            if ($answer -and $answer.PSObject.Properties['ReturnValue'] -and [int]$answer.ReturnValue -ne 0) { throw ('VerifyPackage returned {0}.' -f $answer.ReturnValue) }
+            Write-Log ('Content validation requested: {0} on {1}' -f $packageId, $ServerName) -Quiet
+        }
+        catch {
+            $refused.Add($packageId)
+            Write-Log ('Content validation of {0} on {1} was refused: {2}' -f $packageId, $ServerName, $_.Exception.Message) -Level WARN -Quiet
+        }
+    }
+    if ($refused.Count -gt 0) { throw ('The site refused the validation of {0} of {1} content item(s): {2}' -f $refused.Count, $content.Count, ($refused -join ', ')) }
+    return ('Requested the validation of {0} content item(s) on {1}. See Content Status for the results.' -f $content.Count, $ServerName)
+}
+
+# ---------------------------------------------------------------------------
+# Software update point services (UPD-06)
+# ---------------------------------------------------------------------------
+# A software update point needs the WSUS Service and the World Wide Web Publishing Service. A WSUS that uses the
+# Windows Internal Database also needs that service.
+
+function Get-HygServiceQueryParameter {
+    # The CIM parameters for the services of one server. The local computer is read without a remote connection.
+    param([Parameter(Mandatory)][string]$ServerName, [Parameter(Mandatory)][string[]]$ServiceName)
+    $query = @{
+        ClassName   = 'Win32_Service'
+        Filter      = (@($ServiceName | ForEach-Object { "Name='{0}'" -f $_ }) -join ' OR ')
+        ErrorAction = 'Stop'
+    }
+    if ($ServerName -ne $env:COMPUTERNAME -and $ServerName -ne [System.Net.Dns]::GetHostEntry('').HostName) { $query['ComputerName'] = $ServerName }
+    return $query
+}
+
+function Get-HygSoftwareUpdatePointState {
+    # One row for one software update point server. ReadError holds the reason when the services cannot be read.
+    param([Parameter(Mandatory)][string]$ServerName)
+    try {
+        $query = Get-HygServiceQueryParameter -ServerName $ServerName -ServiceName 'WsusService', 'W3SVC', 'MSSQL$MICROSOFT##WID'
+        $services = @(Get-CimInstance @query | ForEach-Object {
+            [pscustomobject]@{ Name = [string]$_.Name; DisplayName = [string]$_.DisplayName; State = [string]$_.State; StartMode = [string]$_.StartMode }
+        })
+        return [pscustomobject]@{ ServerName = $ServerName; Services = $services; ReadError = '' }
+    }
+    catch {
+        Write-Log ('The services of {0} could not be read: {1}' -f $ServerName, $_.Exception.Message) -Level WARN -Quiet
+        return [pscustomobject]@{ ServerName = $ServerName; Services = @(); ReadError = [string]$_.Exception.Message }
+    }
+}
+
+function Test-HygSoftwareUpdatePointService {
+    <#
+    .SYNOPSIS
+        UPD-06: stopped services of a software update point.
+
+    .DESCRIPTION
+        The Windows Internal Database service counts only when its start type is Automatic: a WSUS that keeps its
+        database on SQL Server can leave the service installed and off. A missing WSUS Service or web server is a
+        fault. The finding has a fix only when a start of services can repair it: none is disabled or missing.
+    #>
+    param([Parameter(Mandatory)]$Data)
+
+    foreach ($server in @($Data.SoftwareUpdatePointServices)) {
+        if (-not $server) { continue }
+        if ($server.ReadError) {
+            New-HygieneFinding -CheckId 'UPD-06' -Severity Info -Category 'Scan' `
+                -ObjectType 'Check' -ObjectId $server.ServerName -ObjectName ('Check UPD-06 skipped for {0}' -f $server.ServerName) `
+                -Evidence ('The services of the server could not be read: {0}' -f $server.ReadError) `
+                -Recommendation 'Run the scan with an account that is a local administrator of the server and can reach it through WinRM.'
+            continue
+        }
+        $services = @($server.Services | Where-Object { $_ })
+        $stopped = @($services | Where-Object { $_.State -ne 'Running' -and ($_.Name -ne 'MSSQL$MICROSOFT##WID' -or $_.StartMode -eq 'Auto') })
+        $names = @($services | ForEach-Object { $_.Name })
+        $missing = @(@{ Name = 'WsusService'; Title = 'WSUS Service' }, @{ Name = 'W3SVC'; Title = 'World Wide Web Publishing Service' } | Where-Object { $_.Name -notin $names })
+        if ($stopped.Count -eq 0 -and $missing.Count -eq 0) { continue }
+        $list = @(
+            $stopped | ForEach-Object { '{0} ({1}, start type {2})' -f $_.DisplayName, $_.State, $_.StartMode }
+            $missing | ForEach-Object { '{0} (not installed)' -f $_.Title }
+        ) -join '; '
+        if ($missing.Count -gt 0) { $fix = '# A required service is not installed. Repair WSUS or IIS on the server.' }
+        elseif (@($stopped | Where-Object { $_.StartMode -eq 'Disabled' }).Count -gt 0) { $fix = '# A stopped service is disabled. Find out why before you change the start type.' }
+        else {
+            $quoted = @($stopped | ForEach-Object { "'{0}'" -f (ConvertTo-HygQuotedLiteral $_.Name) }) -join ', '
+            $fix = "Start-HygieneSoftwareUpdatePointService -ServerName '{0}' -ServiceName {1}" -f (ConvertTo-HygQuotedLiteral $server.ServerName), $quoted
+        }
+        New-HygieneFinding -CheckId 'UPD-06' -Severity Error -Category 'Updates' `
+            -ObjectType 'SoftwareUpdatePoint' -ObjectId $server.ServerName -ObjectName $server.ServerName `
+            -Evidence ('Service(s) that do not run: {0}.' -f $list) `
+            -Recommendation $(if ($missing.Count -gt 0) { 'Repair WSUS or IIS on the server, then check WSUSCtrl.log and WCM.log.' } else { 'Start the services, then check WSUSCtrl.log and WCM.log. A disabled service stays disabled: find out why before you change it.' }) `
+            -FixScript $fix
+    }
+}
+
+function Start-HygieneSoftwareUpdatePointService {
+    <#
+    .SYNOPSIS
+        Starts stopped services of a software update point server.
+
+    .DESCRIPTION
+        Starts the database service first, then the web server, then the WSUS Service. A disabled service is not
+        changed. The function throws when a service is not running at the end.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][string]$ServerName,
+        [Parameter(Mandatory)][ValidateSet('MSSQL$MICROSOFT##WID', 'W3SVC', 'WsusService')][string[]]$ServiceName,
+        [ValidateRange(1, 600)][int]$TimeoutSeconds = 120
+    )
+
+    foreach ($name in @('MSSQL$MICROSOFT##WID', 'W3SVC', 'WsusService' | Where-Object { $_ -in $ServiceName })) {
+        $query = Get-HygServiceQueryParameter -ServerName $ServerName -ServiceName $name
+        $service = Get-CimInstance @query
+        if (-not $service) { throw ('The service {0} is not installed on {1}.' -f $name, $ServerName) }
+        if ($service.State -eq 'Running') { ('{0} already runs on {1}.' -f $name, $ServerName); continue }
+        if ($service.StartMode -eq 'Disabled') { throw ('The service {0} is disabled on {1}. It was not changed.' -f $name, $ServerName) }
+        if (-not $PSCmdlet.ShouldProcess(('{0} on {1}' -f $name, $ServerName), 'Start service')) { continue }
+
+        $answer = Invoke-CimMethod -InputObject $service -MethodName StartService -ErrorAction Stop
+        # 0 is accepted, 10 is already running.
+        if ([int]$answer.ReturnValue -notin 0, 10) { throw ('The start of {0} on {1} returned {2}.' -f $name, $ServerName, $answer.ReturnValue) }
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        do {
+            $state = [string](Get-CimInstance @query).State
+            if ($state -eq 'Running') { break }
+            Start-Sleep -Seconds 1
+        } while ((Get-Date) -lt $deadline)
+        if ($state -ne 'Running') { throw ('The service {0} on {1} is {2}, not Running.' -f $name, $ServerName, $state) }
+        Write-Log ('Started {0} on {1}' -f $name, $ServerName) -Quiet
+        ('Started {0} on {1}.' -f $name, $ServerName)
+    }
+}
+
+# ---------------------------------------------------------------------------
 # Compliance settings and client settings (CFG-01..CFG-03)
 # ---------------------------------------------------------------------------
 
@@ -4390,6 +4661,27 @@ function Read-HygieneScanResult {
     }
 }
 
+function Add-HygieneUnreadFinding {
+    <#
+    .SYNOPSIS
+        Keeps the saved UPD-06 finding of a server that this scan could not read.
+
+    .DESCRIPTION
+        A server that cannot be read gives a skipped check, not proof that its services run. Its saved finding stays
+        in the compared set, so the delta does not report it as resolved and the saved scan does not drop it.
+    #>
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Findings,
+        $Previous
+    )
+
+    $unread = @($Findings | Where-Object { $_.CheckId -eq 'UPD-06' -and $_.Category -eq 'Scan' } | ForEach-Object { $_.ObjectId })
+    $Findings
+    if ($Previous -and $unread.Count -gt 0) {
+        @($Previous.Findings) | Where-Object { $_.CheckId -eq 'UPD-06' -and $_.ObjectType -eq 'SoftwareUpdatePoint' -and $_.ObjectName -in $unread }
+    }
+}
+
 function Get-HygieneScanDelta {
     <#
     .SYNOPSIS
@@ -4632,6 +4924,7 @@ function Get-HygienePreferenceDefault {
         SiteDatabasePasswordsProtected = [pscustomobject]@{}
         SqlQueryTimeoutSeconds    = 300
         ScanScopes                = @()
+        OptionalScanScopes        = @()
         ProviderPacingMs          = 0
         AutoRefreshMinutes        = 15
         InactiveThresholdDays     = 14

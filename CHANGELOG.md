@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add UPD-06: find stopped Software Update Point services and start them.
+- Add DPT-03, optional: find Distribution Points with Windows LEDBAT off.
+- Add DPT-04, optional: validate all content on a Distribution Point.
+
 ## [2026.12.14.0054] - 2026-12-14
 
 ## A separate account for the site database

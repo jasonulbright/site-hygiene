@@ -32,7 +32,7 @@ $script:CmStubDefinition = {
         $Id, $Name, $ModelName, $CollectionId, $CollectionName, $DeploymentId, $Query, $Option, $PackageType,
         $MaintenanceTaskName, $SiteCode, $Enabled, $Revision, $AutoInstall, $Publisher, $RefreshType,
         $MaintenanceWindowName, $ApplicationName,
-        [switch]$Fast, [switch]$Force
+        [switch]$Fast, [switch]$Force, [switch]$AllSite
     )
     process { }
 }
@@ -42,7 +42,7 @@ $script:CmReadStubNames = 'Get-CMApplication', 'Invoke-CMWmiQuery', 'Get-CMPacka
 'Get-CMBoundary', 'Get-CMBoundaryGroup', 'Get-CMBootImage', 'Get-CMOperatingSystemImage', 'Get-CMOperatingSystemInstaller',
 'Get-CMDriverPackage', 'Get-CMSoftwareUpdateGroup', 'Get-CMSoftwareUpdateDeploymentPackage', 'Get-CMAutoDeploymentRule',
 'Get-CMSiteMaintenanceTask', 'Get-CMCollection', 'Get-CMDeployment', 'Get-CMConfigurationItem',
-'Get-CMApplicationDeployment', 'Get-CMSoftwareUpdateDeploymentStatus', 'Get-CMPackageDeploymentStatus'
+'Get-CMApplicationDeployment', 'Get-CMSoftwareUpdateDeploymentStatus', 'Get-CMPackageDeploymentStatus', 'Get-CMSoftwareUpdatePoint'
 
 function New-CmStub {
     param(

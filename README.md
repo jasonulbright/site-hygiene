@@ -132,8 +132,11 @@ Stable check IDs so findings and reports stay comparable across scans:
 | UPD-03 | Error/Warning/Info | ADR erroring / stale / disabled |
 | UPD-04 | Warning | Software update groups over the limit of 1000 updates in one deployment |
 | UPD-05 | Info | Deployment packages that still hold content for expired updates |
+| UPD-06 | Error | Software update point services that do not run; the fix starts them |
 | DPT-01 | Warning | Distribution points in no boundary group |
 | DPT-02 | Info | Distribution point groups with no members |
+| DPT-03 | Info | Optional. Distribution points with Windows LEDBAT off; the fix turns it on |
+| DPT-04 | Info | Optional. Content validation on demand for a distribution point with content |
 | CFG-01 | Info | Configuration baselines with no deployment and no referencing baseline |
 | CFG-02 | Info | Configuration items no baseline references |
 | CFG-03 | Info | Custom client settings deployed to no collection |
@@ -155,9 +158,12 @@ sensible defaults in `Get-HygieneDefaultThresholds`.
 ## How a scan works
 
 One prefetch pass queries the datasets the selected scan areas need. The
-reads are bulk `Get-CM*` cmdlets and column-restricted WQL queries. All
+reads are bulk `Get-CM*` cmdlets and column-restricted WQL queries. These
 reads use the console's provider connection under your Configuration
-Manager role. The checks run as pure functions over that data. A dataset that fails
+Manager role. UPD-06 also reads the services of each software update
+point server through WinRM, as a local administrator. Two areas are
+optional and off until you select them: LEDBAT and content validation
+on distribution points. The checks run as pure functions over that data. A dataset that fails
 to load degrades to an empty set with a note in the Summary view instead
 of killing the scan; the note also says which check may over- or
 under-report because of it.
@@ -171,7 +177,8 @@ collection that has a full-update schedule. **Maintenance windows**
 reads every collection that has collection settings. **Task sequences**
 reads one application definition per application a task sequence
 references, unless the relationships area is in scope, in which case
-those definitions come from the relationship pass. Everything else is
+those definitions come from the relationship pass. **Software Update Point Services** reads the
+services of each software update point server. Everything else is
 one query per dataset. **Software update package content** runs three
 queries; their row counts grow with the number of downloaded updates.
 The optional pause in **Options > Scan** waits that many milliseconds
