@@ -171,15 +171,15 @@ under-report because of it.
 Every read runs one after another on one background thread; a scan
 never sends two provider calls at the same time. Three areas cost one
 SMS Provider read per object and are marked slow in the scope list.
-**Application relationships and content paths** reads every application
-definition. **Collection evaluation schedules** reads every custom
-collection that has a full-update schedule. **Maintenance windows**
-reads every collection that has collection settings. **Task sequences**
+**Application Relationships and Content Paths** reads every application
+definition. **Collection Evaluation Schedules** reads every custom
+collection that has a full-update schedule. **Maintenance Windows**
+reads every collection that has collection settings. **Task Sequences**
 reads one application definition per application a task sequence
 references, unless the relationships area is in scope, in which case
 those definitions come from the relationship pass. **Software Update Point Services** reads the
 services of each software update point server. Everything else is
-one query per dataset. **Software update package content** runs three
+one query per dataset. **Software Update Package Content** runs three
 queries; their row counts grow with the number of downloaded updates.
 The optional pause in **Options > Scan** waits that many milliseconds
 before every provider call after the first. Each dataset logs its row

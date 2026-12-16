@@ -80,7 +80,7 @@ The footer of the main window shows the site on the right, for example `Site MCM
 ### Scan
 
 1. Select the **Scan** page.
-2. Select the areas that a scan reads. The areas marked `(slow)` read one object at a time from the SMS Provider. The areas marked `(Optional)` are off until you select them: **Distribution Point LEDBAT (Optional)** and **Distribution Point Content Validation (Optional)**. See [Optional checks](../reference/checks.md#optional-checks).
+2. Select the areas that a scan reads. The areas marked `(Slow)` read one object at a time from the SMS Provider. The areas marked `(Optional)` are off until you select them: **Distribution Point LEDBAT (Optional)** and **Distribution Point Content Validation (Optional)**. See [Optional checks](../reference/checks.md#optional-checks).
 3. Optional: type a pause between provider calls in milliseconds, from 0 to 60000. The default is 0.
 4. Optional: type the age in days from which check DPL-06 reports a deployment, from 30 to 5000. The default is 365.
 

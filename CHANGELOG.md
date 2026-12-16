@@ -8,6 +8,10 @@
 - Add DPT-03, optional: find Distribution Points with Windows LEDBAT off.
 - Add DPT-04, optional: validate all content on a Distribution Point.
 
+### Changed
+
+- Write the check names, the scan area names and the other labels in Title Case. Saved settings, suppressions and the last scan do not change.
+
 ## [2026.12.14.0054] - 2026-12-14
 
 ## A separate account for the site database
