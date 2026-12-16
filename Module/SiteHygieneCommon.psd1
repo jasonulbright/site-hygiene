@@ -21,6 +21,8 @@
         # Data
         'Get-HygieneScanScope'
         'Get-HygieneRequiredDataset'
+        'Resolve-HygieneScanSelection'
+        'Get-HygieneOptionalCheckId'
         'Get-HygieneData'
 
         # Checks
@@ -54,6 +56,11 @@
         'Test-HygUpdateGroupSize'
         'Test-HygUpdatePackageExpiredContent'
         'Test-HygDistributionPointChecks'
+        'Test-HygDistributionPointLedbat'
+        'Test-HygDistributionPointValidation'
+        'Test-HygSoftwareUpdatePointService'
+        'Start-HygieneContentValidation'
+        'Start-HygieneSoftwareUpdatePointService'
         'Test-HygComplianceChecks'
         'Test-HygDriverUnpackaged'
         'Test-HygAdminDeletedAccount'
@@ -115,7 +122,7 @@
         # Rescan deltas
         'Save-HygieneScanResult'
         'Read-HygieneScanResult'
-        'Get-HygieneScanDelta'
+        'Add-HygieneUnreadFinding', 'Get-HygieneScanDelta'
         # Live area (SiteHygieneLive.psm1)
         'Set-HygieneSqlTimeout'
         'Get-HygieneSqlTimeout'

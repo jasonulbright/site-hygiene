@@ -926,16 +926,15 @@ function Invoke-Scan {
     $txtProgressStep.Text  = 'Connecting...'
     $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
 
-    $allScopes = @(Get-HygieneScanScope | ForEach-Object { $_.Id })
-    $scopes = @(@($global:Prefs['ScanScopes']) | Where-Object { $_ -in $allScopes })
-    if ($scopes.Count -eq 0) { $scopes = $allScopes }
-    $script:ScanIsFull = ($scopes.Count -eq $allScopes.Count)
+    $selection = Resolve-HygieneScanSelection -Prefs $global:Prefs
+    $scopes = @($selection.Scopes)
+    $script:ScanIsFull = $selection.IsFull
     $script:ScanStarted = Get-Date
     $script:BgInfoIndex = 0
     $pacing = [int]$global:Prefs['ProviderPacingMs']
     $deploymentOldDays = [int]$global:Prefs['DeploymentOldDays']
     if ($deploymentOldDays -le 0) { $deploymentOldDays = 365 }
-    Add-LogLine ('Scan: site={0} provider={1} scope={2} pacing={3}ms' -f $global:Prefs.SiteCode, $global:Prefs.SMSProvider, $(if ($script:ScanIsFull) { 'everything' } else { $scopes -join ', ' }), $pacing)
+    Add-LogLine ('Scan: site={0} provider={1} scope={2} pacing={3}ms' -f $global:Prefs.SiteCode, $global:Prefs.SMSProvider, $(if ($script:ScanIsFull -and $selection.Optional.Count -eq 0) { 'everything' } else { $scopes -join ', ' }), $pacing)
     Set-StatusText 'Scanning...'
 
     $siteCode    = [string]$global:Prefs.SiteCode
@@ -1012,8 +1011,11 @@ function Invoke-Scan {
             # out-of-scope finding would read as resolved, and saving it
             # would make the next full scan report them all as new.
             $previous = $(if ($script:ScanIsFull) { Read-HygieneScanResult -Path $global:LastScanPath } else { $null })
-            $delta = Get-HygieneScanDelta -Findings @($script:BgState.Findings) -Previous $previous
-            if ($script:ScanIsFull) { Save-HygieneScanResult -Findings @($script:BgState.Findings) -Path $global:LastScanPath }
+            # An optional check is not part of the saved scan, so turning its area off does not report its findings as resolved.
+            $optionalIds = @(Get-HygieneOptionalCheckId)
+            $compared = @(Add-HygieneUnreadFinding -Findings @($script:BgState.Findings | Where-Object { $_.CheckId -notin $optionalIds }) -Previous $previous)
+            $delta = Get-HygieneScanDelta -Findings $compared -Previous $previous
+            if ($script:ScanIsFull) { Save-HygieneScanResult -Findings $compared -Path $global:LastScanPath }
             if (-not $script:ScanIsFull) { Add-LogLine 'Scoped scan: delta baseline left unchanged.' }
             elseif ($delta.HasBaseline) {
                 Add-LogLine ('Delta vs previous scan: {0} new, {1} resolved.' -f $delta.NewKeys.Count, @($delta.Resolved).Count)
@@ -2201,7 +2203,7 @@ function Show-OptionsDialog {
             </ScrollViewer>
             <StackPanel x:Name="paneScope" Visibility="Collapsed">
                 <TextBlock Text="Scan" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                <TextBlock Text="A scan reads only the data that the selected areas need. An area marked slow reads one object at a time from the SMS Provider, so it takes longer on a large site."
+                <TextBlock Text="A scan reads only the data that the selected areas need. An area marked slow reads one object at a time from the SMS Provider, so it takes longer on a large site. An area marked optional is off until you select it."
                            FontSize="11" TextWrapping="Wrap" Margin="0,0,0,10"
                            Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="190">
@@ -2376,7 +2378,7 @@ function Show-OptionsDialog {
         $cb.ToolTip   = $(if ($_.Slow) { 'Include this area in a scan; it reads the site once for each object.' } else { 'Include this area in a scan.' })
         $cb.FontSize  = 12
         $cb.Margin    = [System.Windows.Thickness]::new(0, 3, 0, 3)
-        $cb.IsChecked = ($savedScopes.Count -eq 0 -or $_.Id -in $savedScopes)
+        $cb.IsChecked = $(if ($_.Optional) { $_.Id -in @($global:Prefs['OptionalScanScopes']) } else { $savedScopes.Count -eq 0 -or $_.Id -in $savedScopes })
         [void]$panelScopes.Children.Add($cb)
         $cb
     })
@@ -2392,10 +2394,12 @@ function Show-OptionsDialog {
     $chkAlertsEnabled.IsChecked = [bool]$global:Prefs.AlertsEnabled
 
     $btnOk.Add_Click({
-        $checked = @($scopeBoxes | Where-Object { $_.IsChecked } | ForEach-Object { [string]$_.Tag })
+        $optionalScopes = @(Get-HygieneScanScope | Where-Object { $_.Optional } | ForEach-Object { $_.Id })
+        $checked = @($scopeBoxes | Where-Object { $_.IsChecked -and $_.Tag -notin $optionalScopes } | ForEach-Object { [string]$_.Tag })
+        $checkedOptional = @($scopeBoxes | Where-Object { $_.IsChecked -and $_.Tag -in $optionalScopes } | ForEach-Object { [string]$_.Tag })
         if ($checked.Count -eq 0) {
             & $showPane 'Scope'
-            [void][System.Windows.MessageBox]::Show($dlg, 'Select at least one scan area.', 'Scan Scope')
+            [void][System.Windows.MessageBox]::Show($dlg, 'Select at least one scan area that is not optional.', 'Scan Scope')
             return
         }
         $pacing = 0
@@ -2429,7 +2433,8 @@ function Show-OptionsDialog {
         $next['DeploymentOldDays'] = $oldDays
         # Empty means everything, so areas added by a later version are
         # scanned without revisiting this dialog.
-        $next['ScanScopes'] = $(if ($checked.Count -eq $scopeBoxes.Count) { @() } else { $checked })
+        $next['ScanScopes'] = $(if ($checked.Count -eq ($scopeBoxes.Count - $optionalScopes.Count)) { @() } else { $checked })
+        $next['OptionalScanScopes'] = $checkedOptional
         $next['ProviderPacingMs'] = $pacing
         $newSite     = $(if ($script:Site.Active) { [string]$global:Prefs.SiteCode } else { ([string]$txtSiteCode.Text).Trim() })
         $newProvider = ([string]$txtSmsProvider.Text).Trim()

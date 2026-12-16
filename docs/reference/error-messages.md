@@ -30,7 +30,9 @@ None.
 | `SQL connection failed. The sign-in of the Windows account ... failed.` or `SQL Server on <server> denied the SQL Server login ...` | Log | The user name or the password is wrong, or SQL Server does not admit the account. | Correct the account. Then select **Refresh All**. |
 | `Not read: the last sign-in of the site database account ... failed.` | Log | The auto-refresh timer does not repeat a refused sign-in. | Check the account, then select **Refresh All**. |
 | `Scan failed.` and `Refresh failed.` | Status bar | See the log line before. | Review the log. |
-| `Select at least one scan area.` | Message box `Scan Scope` | Every area is cleared. | Select an area. |
+| `Select at least one scan area that is not optional.` | Message box `Scan Scope` | Every area that is not optional is cleared. | Select an area. |
+| `The site refused the validation of N of M content item(s)` | Log file, after **Run Fix** of DPT-04 | The site refused `VerifyPackage` for the listed package IDs. The other items were requested. | Check the listed content in **Content Status**, and the rights of the account. |
+| `The service <name> is disabled on <server>. It was not changed.` | Log file, after **Run Fix** of UPD-06 | The start type of the service changed after the scan. | Find out why the service is disabled, then change the start type yourself. |
 | `The pause must be a whole number of milliseconds from 0 to 60000.` | Message box `Scan` | The pause is not a number in range. | Type a whole number from 0 to 60000. |
 | `Fix failed - see log.` and `Some fixes failed - see log.` | Status bar | A fix script failed on the site. | Find `Fix failed [<check>]` in the log. |
 | `Scan cancelled.` and `Refresh cancelled.` | Status bar | You selected **Cancel** on the overlay. | Run again. |

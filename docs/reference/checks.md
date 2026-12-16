@@ -24,6 +24,18 @@ PKG-02 and TSQ-07 find a package with programs and a task sequence that nothing 
 
 PKG-03 finds a program that runs another program first, when a program in that chain is missing, the site deletes it, it is disabled, or the chain is a loop. A program that the account cannot read shows as missing. PKG-03 has guidance only: you select the correct program in the console.
 
+## Optional Checks
+
+DPT-03 and DPT-04 depend on your network and on your traffic shaping tools. A scan does not run them until you select their areas in **Options > Scan**: **Distribution Point LEDBAT (Optional)** and **Distribution Point Content Validation (Optional)**. They have the severity **Info**. The tool does not add them to the saved scan that marks new findings.
+
+DPT-03 reports each Windows distribution point with the setting **Adjust the download speed to use the unused network bandwidth (Windows LEDBAT)** off. The fix turns the setting on with `Set-CMDistributionPoint -EnableLedbat $true`. To turn it off again, run the same command with `$false`. LEDBAT needs Windows Server 2016 with current updates, or later. See [Install and configure distribution points](https://learn.microsoft.com/intune/configmgr/core/servers/deploy/configure/install-and-configure-distribution-points#configure-a-distribution-point).
+
+DPT-04 lists each Windows distribution point that has content, and states whether its content validation schedule is on. The fix asks the site to validate each content item of that server, with the [VerifyPackage](https://learn.microsoft.com/intune/configmgr/develop/reference/core/servers/configure/verifypackage-method-in-class-sms_distributionpoint) method. The distribution point reads every file, which loads its disk and processor. The results show in **Monitoring > Distribution Status > Content Status**. A content item with a missing or changed file then shows as failed. Redistribute that content to repair it.
+
+## Software Update Point Services
+
+UPD-06 reads the services **WSUS Service**, **World Wide Web Publishing Service** and, for a Windows Internal Database, **Windows Internal Database** on each software update point server. The read needs local administrator rights on that server and WinRM. A server that the tool cannot read shows as a skipped check. The fix starts the stopped services. A finding has no fix when a stopped service is disabled or a required service is not installed. When the tool cannot read a server, the saved scan keeps its last UPD-06 finding. After the fix, check `WSUSCtrl.log` and `WCM.log`. See [Troubleshoot software update synchronization](https://learn.microsoft.com/troubleshoot/mem/configmgr/update-management/troubleshoot-software-update-synchronization#verify-prerequisites).
+
 ## Checks
 
 | ID | Category | Severity | Title |
@@ -66,6 +78,7 @@ PKG-03 finds a program that runs another program first, when a program in that c
 | TSQ-07 | Task Sequences | Warning | Task sequence that nothing deploys or references. |
 | UPD-01 | Updates | Warning | Software update group with a high expired-update ratio. |
 | UPD-03 | Updates | Warning | Automatic deployment rule disabled, stale, or erroring. |
+| UPD-06 | Updates | Error | Stopped Software Update Point Service. |
 | MNT-01 | Site | Info | Recommended maintenance tasks disabled. |
 | MNT-02 | Site | Warning | Site backup task disabled. |
 | COL-01 | Collections | Info | Empty collection nothing references. |
@@ -88,6 +101,8 @@ PKG-03 finds a program that runs another program first, when a program in that c
 | UPD-05 | Updates | Info | Deployment package holding expired update content. |
 | DPT-01 | Distribution Points | Warning | Distribution point in no boundary group. |
 | DPT-02 | Distribution Points | Info | Distribution point group with no members. |
+| DPT-03 | Distribution Points | Info | Distribution Point Without Windows LEDBAT. Optional. |
+| DPT-04 | Distribution Points | Info | Distribution Point Content Validation on Demand. Optional. |
 | CFG-01 | Compliance | Info | Configuration baseline deployed nowhere. |
 | CFG-02 | Compliance | Info | Configuration item in no baseline. |
 | CFG-03 | Compliance | Info | Custom client settings deployed to no collection. |

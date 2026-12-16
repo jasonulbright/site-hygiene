@@ -25,7 +25,8 @@ None.
 | `SiteDatabaseAccount` | **Site Database Account**: `SignedInAccount`, `WindowsAccount` or `SqlLogin` | Empty, which is the signed-in account. |
 | `SiteDatabaseUserName` | **User Name** | Empty. |
 | `SiteDatabasePasswordsProtected` | **Password**, encrypted with DPAPI for the Windows user, by site. Only in `SiteHygiene.prefs.json`. | Empty. |
-| `ScanScopes` | The areas of **Options > Scan** | All areas. |
+| `ScanScopes` | The areas of **Options > Scan** that are not optional | All of them. |
+| `OptionalScanScopes` | The optional areas of **Options > Scan**: `DpLedbat`, `DpContentValidation` | Empty, which is none. |
 | `ProviderPacingMs` | **Pause Between Provider Calls** | `0`. |
 | `AutoRefreshMinutes` | **Auto-Refresh Interval** | `15`. |
 | `InactiveThresholdDays` | **Inactivity Threshold** | `14`. |

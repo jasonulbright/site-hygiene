@@ -21,6 +21,7 @@ BeforeDiscovery {
         @{ Cmdlet = 'Get-CMSiteMaintenanceTask'; Key = 'MaintenanceTasks'; Label = 'site maintenance tasks' }
         @{ Cmdlet = 'Get-CMDeployment'; Key = 'Deployments'; Label = 'deployment summaries' }
         @{ Cmdlet = 'Get-CMConfigurationItem'; Key = 'ConfigurationItems'; Label = 'configuration items' }
+        @{ Cmdlet = 'Get-CMSoftwareUpdatePoint'; Key = 'SoftwareUpdatePointServices'; Label = 'software update point services' }
     )
     # Class name, dataset key and label for each dataset that reads a WMI class.
     $script:WmiDatasets = @(
@@ -35,6 +36,7 @@ BeforeDiscovery {
         @{ Class = 'SMS_Admin'; Key = 'AdminUsers' }, @{ Class = 'SMS_SoftwareUpdate'; Key = 'ExpiredUpdateIds' },
         @{ Class = 'SMS_CIToContent'; Key = 'UpdateContentMap' }, @{ Class = 'SMS_PackageToContent'; Key = 'UpdatePackageContent' },
         @{ Class = 'SMS_ApplicationAssignment'; Key = 'AppDeployments' }
+        @{ Class = 'SMS_DistributionPoint'; Key = 'DistributionPointContent' }
     )
 }
 
@@ -46,6 +48,7 @@ BeforeAll {
 
     # Rows for every WMI class, keyed by class name. The mock picks the rows by the class after FROM.
     $script:WmiRows = @{
+        SMS_DistributionPoint                = @([PSCustomObject]@{ PackageID = 'PKG00001'; ServerNALPath = 'NAL1' })
         SMS_Application                      = @([PSCustomObject]@{ CI_ID = 7; ModelName = 'ScopeId_A/Application_1'; CIVersion = 2 })
         SMS_TaskSequencePackageReference_All = @(
             [PSCustomObject]@{ PackageID = 'TS000001'; ObjectID = 'PKG00001' }
