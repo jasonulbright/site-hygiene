@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.19.0055] - 2026-12-19
+
+## Three new checks cover SUP services and Distribution Points
+
 ### Added
 
 - Add UPD-06: find stopped Software Update Point services and start them.
@@ -10,7 +14,9 @@
 
 ### Changed
 
-- Write the check names, the scan area names and the other labels in Title Case. Saved settings, suppressions and the last scan do not change.
+- Write check names, scan area names and labels in Title Case.
+- Update the guide images.
+- Update the shared library.
 
 ## [2026.12.14.0054] - 2026-12-14
 
