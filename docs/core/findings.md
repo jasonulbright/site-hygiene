@@ -24,7 +24,7 @@ Use it after a scan, to decide for each finding whether to fix it, to suppress i
 ### View a finding
 
 1. Select **Scan**, or open the view after a scan.
-2. Select a row. The pane below the grid shows the check, the severity, the object, the evidence and the recommendation. It also shows the fix script, or the text `Fix guidance (display-only, nothing to execute)`.
+2. Select a row. The pane below the grid shows the check, the severity, the object, the evidence and the recommendation. It also shows the fix script, or the text `Fix Guidance (display-only, nothing to execute)`.
 
 ![A finding with a fix script](../images/finding-with-fix.png)
 
