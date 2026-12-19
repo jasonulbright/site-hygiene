@@ -102,13 +102,13 @@ Stable check IDs so findings and reports stay comparable across scans:
 | COL-07 | Warning | Collections with an include or exclude chain more than three levels deep |
 | COL-08 | Error | Circular collection references; guidance only |
 | COL-09 | Info | Ten or more collections that start their full evaluation in the same hour |
+| COL-10 | Info | One-time maintenance windows that ended in the past |
 | DPL-01 | Info | Application deployments past their expiration time |
 | DPL-02 | Error | Required deployments past deadline with a failure rate over threshold |
 | DPL-03 | Info | Available deployments old enough to judge with zero installs and nothing in progress |
 | DPL-04 | Warning | Required deployments that target All Systems, All Desktop and Server Clients, All Users, All User Groups, or All Users and User Groups |
 | DPL-05 | Warning | Deployments of a disabled task sequence or a disabled program |
 | DPL-06 | Info | Deployments created more than 365 days ago (Options sets the age); review whether they are still needed, nothing is deleted |
-| COL-10 | Info | One-time maintenance windows that ended in the past |
 | APP-04 | Warning/Info | Deployment-type content sources missing or unreachable, with timed-out probes reported as Unknown at Info |
 | SUP-01 | Error | Supersedence referencing a deleted application |
 | SUP-02 | Error | Circular supersedence chain |
