@@ -26,11 +26,11 @@ Use it after a scan, to decide for each finding whether to fix it, to suppress i
 1. Select **Scan**, or open the view after a scan.
 2. Select a row. The pane below the grid shows the check, the severity, the object, the evidence and the recommendation. It also shows the fix script, or the text `Fix Guidance (display-only, nothing to execute)`.
 
-![A finding with a fix script](../images/finding-with-fix.png)
+![An error finding. The detail pane shows fix guidance and Run Fix is disabled](../images/finding-with-fix.png)
 
 A finding with no fix script has guidance only. **Run Fix** stays disabled for it.
 
-![A finding with guidance only](../images/finding-error-no-fix.png)
+![A finding with guidance only. Run Fix is disabled](../images/finding-error-no-fix.png)
 
 The **New** column marks a finding that the previous scan did not have. The log lists the findings that the last scan resolved.
 
