@@ -97,6 +97,11 @@ Stable check IDs so findings and reports stay comparable across scans:
 | COL-02 | Warning | Deployments targeting a collection with zero members |
 | COL-03 | Warning | Incremental-evaluation collection count over the recommended ceiling |
 | COL-04 | Warning | Collections whose last full or incremental evaluation ran longer than five seconds, slowest first (site version 2010 or later) |
+| COL-05 | Warning | Incremental collections that also run a full evaluation every few minutes or hours; the fix sets continuous updates |
+| COL-06 | Info | Collections with direct rules only that run a scheduled evaluation; the fix sets manual updates |
+| COL-07 | Warning | Collections with an include or exclude chain more than three levels deep |
+| COL-08 | Error | Circular collection references; guidance only |
+| COL-09 | Info | Ten or more collections that start their full evaluation in the same hour |
 | DPL-01 | Info | Application deployments past their expiration time |
 | DPL-02 | Error | Required deployments past deadline with a failure rate over threshold |
 | DPL-03 | Info | Available deployments old enough to judge with zero installs and nothing in progress |
