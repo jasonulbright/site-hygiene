@@ -32,7 +32,7 @@ $script:CmStubDefinition = {
         $Id, $Name, $ModelName, $CollectionId, $CollectionName, $DeploymentId, $Query, $Option, $PackageType,
         $MaintenanceTaskName, $SiteCode, $Enabled, $Revision, $AutoInstall, $Publisher, $RefreshType,
         $MaintenanceWindowName, $ApplicationName,
-        [switch]$Fast, [switch]$Force, [switch]$AllSite
+        [switch]$Fast, [switch]$Force, [switch]$AllSite, [switch]$DisableWildcardHandling
     )
     process { }
 }
