@@ -124,6 +124,28 @@ Describe 'Test-HygieneFindingStillTrue' {
         (Test-HygieneFindingStillTrue -Finding $script:App01).IsTrue | Should -BeFalse
     }
 
+    It 'says false for <Check> when the model name has another CI_ID now than in the scan' -ForEach @(
+        @{ Check = 'APP-02'; Row = @{ Expired = $true; Deployed = $true } }
+        @{ Check = 'APP-03'; Row = @{ Superseded = $true; Deployed = $true } }
+    ) {
+        $f = New-TestFinding -CheckId $Check -ObjectId 'ScopeId_A/Application_1' -FixData ([pscustomobject]@{ CI_ID = 99 }) `
+            -FixScript 'Get-CMApplicationDeployment -SmsObjectId 99 | ForEach-Object { Remove-CMApplicationDeployment -DeploymentId $_.AssignmentUniqueID -Force }'
+        $global:HygWql['*FROM SMS_ApplicationLatest*'] = @(& $script:AppRow @Row)
+        $r = Test-HygieneFindingStillTrue -Finding $f
+        $r.IsTrue | Should -BeFalse
+        $r.Reason | Should -Match 'another CI_ID'
+    }
+
+    It 'says true for <Check> when the CI_ID of the scan is the CI_ID now' -ForEach @(
+        @{ Check = 'APP-02'; Row = @{ Expired = $true; Deployed = $true } }
+        @{ Check = 'APP-03'; Row = @{ Superseded = $true; Deployed = $true } }
+    ) {
+        $f = New-TestFinding -CheckId $Check -ObjectId 'ScopeId_A/Application_1' -FixData ([pscustomobject]@{ CI_ID = 7 }) `
+            -FixScript 'Get-CMApplicationDeployment -SmsObjectId 7 | ForEach-Object { Remove-CMApplicationDeployment -DeploymentId $_.AssignmentUniqueID -Force }'
+        $global:HygWql['*FROM SMS_ApplicationLatest*'] = @(& $script:AppRow @Row)
+        (Test-HygieneFindingStillTrue -Finding $f).IsTrue | Should -BeTrue
+    }
+
     It 'says false, and says why, when a query fails' {
         Mock Invoke-CMWmiQuery { throw 'The provider is down.' } -ModuleName SiteHygieneCommon
         $r = Test-HygieneFindingStillTrue -Finding $script:App01
@@ -307,6 +329,51 @@ Describe 'Invoke-HygieneFix re-check and delete by id' {
     }
 }
 
+Describe 'Maintenance window delete in one statement (COL-10)' {
+    BeforeAll {
+        $windowData = [pscustomobject]@{
+            Collections        = @([pscustomobject]@{ CollectionID = 'XYZ00001'; Name = 'Servers' })
+            MaintenanceWindows = @([pscustomobject]@{ CollectionID = 'XYZ00001'; Name = 'Old'; ServiceWindowID = 'W-1'; RecurrenceType = 1; StartTime = (Get-Date).AddDays(-40); Duration = 60 })
+        }
+        $script:Col10 = @(Test-HygMaintenanceWindowExpired -Data $windowData)[0]
+    }
+    BeforeEach {
+        Mock Write-Log { } -ModuleName SiteHygieneCommon
+        Mock Get-Location { [PSCustomObject]@{ Provider = [PSCustomObject]@{ Name = 'CMSite' } } } -ModuleName SiteHygieneCommon
+        Mock Test-HygieneFindingStillTrue { [pscustomobject]@{ IsTrue = $true; Reason = 'ok' } } -ModuleName SiteHygieneCommon
+        Mock Remove-CMMaintenanceWindow { 'window removed' } -ModuleName SiteHygieneCommon
+    }
+
+    It 'puts the read, the id compare and the delete into one top-level statement' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput([string]$script:Col10.FixScript, [ref]$null, [ref]$null)
+        @($ast.EndBlock.Statements).Count | Should -Be 1
+        $script:Col10.FixScript | Should -Match 'Get-CMMaintenanceWindow .*ServiceWindowID.*Remove-CMMaintenanceWindow'
+    }
+
+    It 'deletes when exactly one window has the name and the saved id' {
+        Mock Get-CMMaintenanceWindow { [pscustomobject]@{ Name = 'Old'; ServiceWindowID = 'W-1' } } -ModuleName SiteHygieneCommon
+        (Invoke-HygieneFix -Finding $script:Col10 -Confirm:$false).Success | Should -BeTrue
+        Should -Invoke Remove-CMMaintenanceWindow -ModuleName SiteHygieneCommon -Times 1 -Exactly -ParameterFilter { $CollectionId -eq 'XYZ00001' -and $MaintenanceWindowName -eq 'Old' }
+    }
+
+    It 'deletes nothing when a window with the same name and another id has come in between' {
+        Mock Get-CMMaintenanceWindow {
+            [pscustomobject]@{ Name = 'Old'; ServiceWindowID = 'W-1' }
+            [pscustomobject]@{ Name = 'Old'; ServiceWindowID = 'W-2' }
+        } -ModuleName SiteHygieneCommon
+        $r = Invoke-HygieneFix -Finding $script:Col10 -Confirm:$false
+        $r.Success | Should -BeFalse
+        $r.ErrorMessage | Should -Match 'not the window of the scan'
+        Should -Invoke Remove-CMMaintenanceWindow -ModuleName SiteHygieneCommon -Times 0 -Exactly
+    }
+
+    It 'deletes nothing when the one window with the name has another id' {
+        Mock Get-CMMaintenanceWindow { [pscustomobject]@{ Name = 'Old'; ServiceWindowID = 'W-9' } } -ModuleName SiteHygieneCommon
+        (Invoke-HygieneFix -Finding $script:Col10 -Confirm:$false).Success | Should -BeFalse
+        Should -Invoke Remove-CMMaintenanceWindow -ModuleName SiteHygieneCommon -Times 0 -Exactly
+    }
+}
+
 Describe 'Stop flag of the fix batch' {
     BeforeEach {
         $script:logged = [System.Collections.ArrayList]::new()
@@ -368,9 +435,106 @@ Describe 'Stop flag of the fix batch' {
         Should -Invoke Remove-CMPackage -ModuleName SiteHygieneCommon -Times 0 -Exactly
     }
 
-    It 'keeps the window from closing while the batch runs (the Closing handler still blocks)' {
-        $src = [System.IO.File]::ReadAllText((Join-Path $script:AppRoot 'start-sitehygiene.ps1'))
-        $src.Contains("if (Test-FixRunning -Action 'Close') { `$e.Cancel = `$true; return }") | Should -BeTrue
+    It 'reports a running fix, and only a running fix, so that the window cannot close' {
+        foreach ($text in @(Get-ScriptFunctionText -Path (Join-Path $script:AppRoot 'start-sitehygiene.ps1') -Name 'Test-FixRunning')) { . ([scriptblock]::Create($text)) }
+        function Add-LogLine { param($Text, $Level) $null = $Text, $Level }
+        function Set-StatusText { param($Text) $null = $Text }
+        $script:BgPowerShell = [pscustomobject]@{}
+        $script:BgKind = 'Fix'
+        Test-FixRunning -Action 'Close' | Should -BeTrue
+        $script:BgKind = 'Scan'
+        Test-FixRunning -Action 'Close' | Should -BeFalse
+        $script:BgPowerShell = $null
+        $script:BgKind = 'Fix'
+        Test-FixRunning -Action 'Close' | Should -BeFalse
+        $script:BgKind = ''
+    }
+
+    It 'cancels the Closing event of the window while a fix runs, and tears nothing down' {
+        foreach ($text in @(Get-ScriptFunctionText -Path (Join-Path $script:AppRoot 'start-sitehygiene.ps1') -Name 'Test-FixRunning')) { . ([scriptblock]::Create($text)) }
+        function Add-LogLine { param($Text, $Level) $null = $Text, $Level }
+        function Set-StatusText { param($Text) $null = $Text }
+        $script:Disposed = 0
+        function Dispose-BgWork { $script:Disposed++ }
+        $body = Get-EventHandlerBlock -Path (Join-Path $script:AppRoot 'start-sitehygiene.ps1') -Target '$window' -EventName 'Add_Closing'
+        $handler = [scriptblock]::Create($body)
+        $script:BgPowerShell = [pscustomobject]@{}
+        $script:BgKind = 'Fix'
+        $e = [pscustomobject]@{ Cancel = $false }
+        & $handler $null $e
+        $e.Cancel | Should -BeTrue
+        $script:Disposed | Should -Be 0
+        $script:BgPowerShell = $null
+        $script:BgKind = ''
+    }
+
+    Context 'Cancel on the progress overlay' {
+        BeforeAll {
+            $script:CancelBody = Get-EventHandlerBlock -Path (Join-Path $script:AppRoot 'start-sitehygiene.ps1') -Target '$btnCancelScan' -EventName 'Add_Click'
+        }
+        BeforeEach {
+            $script:Logged = New-Object System.Collections.Generic.List[string]
+            $script:Resets = 0
+            function Reset-BgConnection { $script:Resets++ }
+            function Add-LogLine { param($Text, $Level) $null = $Level; $script:Logged.Add([string]$Text) }
+            function Set-StatusText { param($Text) $null = $Text }
+            function Start-AutoRefreshIfEnabled { }
+            $btnCancelScan = [pscustomobject]@{ IsEnabled = $true }
+            $txtProgressStep = [pscustomobject]@{ Text = '' }
+            $script:BgPowerShell = [pscustomobject]@{}
+        }
+        AfterEach { $script:BgPowerShell = $null; $script:BgKind = ''; $script:BgState = $null }
+
+        It 'sets the stop flag of a fix batch and keeps the runspace' {
+            $script:BgKind = 'Fix'
+            $script:BgState = [hashtable]::Synchronized(@{ Stop = $false; Stopped = $false })
+            & ([scriptblock]::Create($script:CancelBody))
+            $script:BgState['Stop'] | Should -BeTrue
+            $script:Resets | Should -Be 0
+            $btnCancelScan.IsEnabled | Should -BeFalse
+            $txtProgressStep.Text | Should -BeLike 'Stopping after the current step*'
+        }
+
+        It 'resets the connection of a scan and sets no stop flag' {
+            $script:BgKind = 'Scan'
+            $script:BgState = [hashtable]::Synchronized(@{ Stop = $false })
+            & ([scriptblock]::Create($script:CancelBody))
+            $script:BgState['Stop'] | Should -BeFalse
+            $script:Resets | Should -Be 1
+        }
+    }
+}
+
+Describe 'Every delete command of a fix script has a re-check' {
+    It 'matches each Remove-CM command of the module source, or lists it as one that deletes nothing' {
+        $src = [System.IO.File]::ReadAllText((Join-Path $script:AppRoot 'Module\SiteHygieneCommon.psm1'))
+        $pattern = InModuleScope SiteHygieneCommon { $script:HygDeleteCmdletPattern }
+        # These remove a rule inside an application, or they stand in guidance text. The finding checks that use them have
+        # their own re-check through the revision cleanup statement, or they are display-only.
+        $notDeletes = @('Remove-CMDeploymentTypeDependency', 'Remove-CMDeploymentTypeSupersedence', 'Remove-CMDevice')
+        $names = [regex]::Matches($src, 'Remove-CM[A-Za-z]+') | ForEach-Object { $_.Value } | Sort-Object -Unique
+        $names.Count | Should -BeGreaterThan 5
+        $missing = @($names | Where-Object { $_ -notmatch $pattern -and $_ -notin $notDeletes })
+        $missing | Should -BeNullOrEmpty -Because 'a delete command outside the pattern runs with no re-check'
+    }
+
+    It 'has no .Delete( call in a fix script' {
+        $src = [System.IO.File]::ReadAllText((Join-Path $script:AppRoot 'Module\SiteHygieneCommon.psm1'))
+        $src | Should -Not -Match '(?i)-FixScript[^\r\n]*\.Delete\('
+    }
+
+    It 'checks the old revisions of an application before APP-05 deletes them' {
+        $f = New-TestFinding -CheckId 'APP-05' -ObjectId 'ScopeId_X/Application_1' -FixScript 'Remove-CMApplicationRevisionHistory -Id 5 -Revision 1 -Force'
+        Mock Invoke-CMWmiQuery { @() } -ModuleName SiteHygieneCommon
+        $r = Test-HygieneFindingStillTrue -Finding $f
+        $r.IsTrue | Should -BeFalse
+        $r.Reason | Should -Match 'no old revision'
+    }
+
+    It 'does not run a revision cleanup of SUP-04 when the application is gone' {
+        $f = New-TestFinding -CheckId 'SUP-04' -ObjectType 'Supersedence' -ObjectId 'ScopeId_X/Application_1' -FixScript "Remove-CMApplicationRevisionHistory -Id 5 -Revision 1 -Force"
+        Mock Invoke-CMWmiQuery { @() } -ModuleName SiteHygieneCommon
+        (Test-HygieneFindingStillTrue -Finding $f).IsTrue | Should -BeFalse
     }
 }
 
@@ -394,6 +558,24 @@ Describe 'SQL certificate trust default (G2-08)' {
         It 'keeps a saved true that Options recorded as a choice' {
             Set-Content -LiteralPath $script:PrefsFile -Value '{"SiteCode":"ABC","SqlTrustServerCertificate":true,"SqlTrustCertificateChosen":true}'
             (Read-HygienePreference -Path $script:PrefsFile -Site $null).SqlTrustServerCertificate | Should -BeTrue
+        }
+        It 'logs one warning when it reads a saved true with no recorded choice as false, and tells where to select the box again' {
+            $script:logged = [System.Collections.ArrayList]::new()
+            Mock Write-Log { [void]$script:logged.Add(@{ Message = $Message; Level = $Level }) } -ModuleName SiteHygieneCommon
+            InModuleScope SiteHygieneCommon { $script:HygieneTrustResetLogged = $false }
+            Set-Content -LiteralPath $script:PrefsFile -Value '{"SiteCode":"ABC","SqlTrustServerCertificate":true}'
+            [void](Read-HygienePreference -Path $script:PrefsFile -Site $null)
+            [void](Read-HygienePreference -Path $script:PrefsFile -Site $null)
+            $warn = @($script:logged | Where-Object { $_.Level -eq 'WARN' -and $_.Message -like '*Select the box again in Options*' })
+            $warn.Count | Should -Be 1
+        }
+        It 'logs no warning for a prefs file with no saved trust' {
+            $script:logged = [System.Collections.ArrayList]::new()
+            Mock Write-Log { [void]$script:logged.Add(@{ Message = $Message; Level = $Level }) } -ModuleName SiteHygieneCommon
+            InModuleScope SiteHygieneCommon { $script:HygieneTrustResetLogged = $false }
+            Set-Content -LiteralPath $script:PrefsFile -Value '{"SiteCode":"ABC"}'
+            [void](Read-HygienePreference -Path $script:PrefsFile -Site $null)
+            @($script:logged | Where-Object { $_.Message -like '*Select the box again*' }).Count | Should -Be 0
         }
         It 'keeps a saved false' {
             Set-Content -LiteralPath $script:PrefsFile -Value '{"SqlTrustServerCertificate":false,"SqlTrustCertificateChosen":true}'
@@ -451,11 +633,5 @@ Describe 'SQL certificate trust default (G2-08)' {
         Mock Invoke-Sqlcmd { throw 'SSL Provider, error: 0 - The certificate chain was issued by an authority that is not trusted.' } -ModuleName SiteHygieneLive
         Test-SQLConnection -SQLServer 'sql01' -SiteCode 'MCM' | Should -BeFalse
         @($script:logged | Where-Object { $_.Level -eq 'ERROR' -and $_.Message -like '*Trust the SQL Server Certificate in Options*' }).Count | Should -BeGreaterThan 0
-    }
-
-    It 'warns in Options and records the choice only for a person who selects the box' {
-        $src = [System.IO.File]::ReadAllText((Join-Path $script:AppRoot 'start-sitehygiene.ps1'))
-        $src.Contains('$next.SqlTrustCertificateChosen = [bool]$chkSqlTrustCert.IsChecked') | Should -BeTrue
-        $src.Contains('Warning: connect to SQL Server without validating its certificate') | Should -BeTrue
     }
 }

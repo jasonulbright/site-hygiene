@@ -778,6 +778,15 @@ function Test-FixRunning {
     return $true
 }
 
+function Test-RunFixScanFresh {
+    # True when the last scan is young enough for Run Fix. Otherwise it logs the refusal and says why.
+    $fresh = Test-HygieneScanFresh -ScanTime $script:LastScanTime -Now (Get-Date) -MaxAgeHours (Get-HygieneMaxScanAgeHour -Prefs $global:Prefs)
+    if ($fresh.Fresh) { return $true }
+    Add-LogLine ('Run Fix refused. {0}' -f $fresh.Message) -Level WARN
+    Set-StatusText 'Run Fix refused - scan again.'
+    return $false
+}
+
 function Test-BgBusy {
     param([Parameter(Mandatory)][string]$Action)
     if ($script:BgPowerShell) {
@@ -818,17 +827,14 @@ $btnRunFix.Add_Click({
     if (Test-BgBusy -Action 'Run Fix') { return }
 
     # A fix changes the site from the list of the last scan. An old list can name an object that is in use now.
-    $fresh = Test-HygieneScanFresh -ScanTime $script:LastScanTime -Now (Get-Date) -MaxAgeHours (Get-HygieneMaxScanAgeHour -Prefs $global:Prefs)
-    if (-not $fresh.Fresh) {
-        Add-LogLine ('Run Fix refused. {0}' -f $fresh.Message) -Level WARN
-        Set-StatusText 'Run Fix refused - scan again.'
-        return
-    }
+    if (-not (Test-RunFixScanFresh)) { return }
 
     $scriptLines = @($rows | ForEach-Object { ('[{0}] {1}' -f $_.CheckId, $_.FixScript) })
     $title = if ($rows.Count -eq 1) { ('Run Fix for {0}?' -f $rows[0].CheckId) } else { ('Run {0} Fixes?' -f $rows.Count) }
     $msg = ("This runs the following against site {0}:`r`n`r`n{1}" -f $global:Prefs.SiteCode, ($scriptLines -join "`r`n"))
     if (-not (Show-ConfirmDialog -Title $title -Message $msg -Owner $window)) { return }
+    # The confirm dialog can stay open for a long time. The age of the scan is checked again before the fixes start.
+    if (-not (Test-RunFixScanFresh)) { return }
 
     Initialize-BgRunspace
     Dispose-BgWork

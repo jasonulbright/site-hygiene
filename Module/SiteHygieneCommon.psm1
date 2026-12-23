@@ -3310,6 +3310,18 @@ function Test-HygAdminDeletedAccount {
 # Maintenance windows (COL-10)
 # ---------------------------------------------------------------------------
 
+function Get-HygMaintenanceWindowRemovalScript {
+    <#
+    .SYNOPSIS
+        The one fix statement that deletes an expired maintenance window. Remove-CMMaintenanceWindow takes a name and has no
+        id parameter. The statement reads the windows of the collection, checks that exactly one has this name and the saved
+        id, and deletes in the same statement, so no change can come between the check and the delete.
+    #>
+    param([Parameter(Mandatory)][string]$CollectionId, [Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][string]$WindowId)
+    $c = ConvertTo-HygQuotedLiteral $CollectionId; $n = ConvertTo-HygQuotedLiteral $Name; $i = ConvertTo-HygQuotedLiteral $WindowId
+    return ("& { `$w = @(Get-CMMaintenanceWindow -CollectionId '$c' | Where-Object { `$_.Name -ceq '$n' }); if (`$w.Count -ne 1 -or [string]`$w[0].ServiceWindowID -cne '$i') { throw 'The maintenance window is not the window of the scan. Nothing was deleted.' }; Remove-CMMaintenanceWindow -CollectionId '$c' -MaintenanceWindowName '$n' -DisableWildcardHandling -Force }")
+}
+
 function Test-HygMaintenanceWindowExpired {
     <#
     .SYNOPSIS
@@ -3334,7 +3346,7 @@ function Test-HygMaintenanceWindowExpired {
             -Evidence ("The one-time maintenance window ended {0:yyyy-MM-dd HH:mm} and never recurs. A collection with any maintenance window, including an expired one, blocks required deployments outside a window." -f $end) `
             -Recommendation 'Delete the expired window. If the collection needs no window at all, delete every window on it.' `
             -FixData $(if ($windowId) { [pscustomobject]@{ CollectionID = [string]$w.CollectionID; Name = [string]$w.Name; ServiceWindowID = $windowId } } else { $null }) `
-            -FixScript $(if ($windowId) { "Remove-CMMaintenanceWindow -CollectionId '{0}' -MaintenanceWindowName '{1}' -DisableWildcardHandling -Force" -f (ConvertTo-HygQuotedLiteral $w.CollectionID), (ConvertTo-HygQuotedLiteral $w.Name) } else { "# Console: delete the maintenance window '{0}' of collection '{1}'. The scan has no window id for it." -f $w.Name, $w.CollectionID })
+            -FixScript $(if ($windowId) { Get-HygMaintenanceWindowRemovalScript -CollectionId ([string]$w.CollectionID) -Name ([string]$w.Name) -WindowId $windowId } else { "# Console: delete the maintenance window '{0}' of collection '{1}'. The scan has no window id for it." -f $w.Name, $w.CollectionID })
     }
 }
 
@@ -3634,11 +3646,11 @@ function Test-HygieneFixExecutable {
 # sets the limit.
 $script:HygieneMaxScanAgeHoursDefault = 24
 $script:HygieneMaxScanAgeHoursCeiling = 720
+$script:HygieneTrustResetLogged = $false
 
 # The commands of a fix script that delete an object of the site. Each one needs a re-check of the finding before it runs.
-# Remove-CMApplicationRevisionHistory is not in the list: APP-05 has its own re-check, and the other scripts that call it
-# delete only the old revisions of the application that they change.
-$script:HygDeleteCmdletPattern = '(?i)\bRemove-CM(Application|ApplicationDeployment|Package|Collection|BootImage|DriverPackage|TaskSequence|SoftwareUpdateAutoDeploymentRule|AutoDeploymentRule|MaintenanceWindow)\b'
+# A test reads the module source and fails when a Remove-CM command is neither in this list nor display-only.
+$script:HygDeleteCmdletPattern = '(?i)\bRemove-CM(Application|ApplicationRevisionHistory|ApplicationDeployment|Package|Collection|BootImage|DriverPackage|TaskSequence|SoftwareUpdateAutoDeploymentRule|AutoDeploymentRule|MaintenanceWindow)\b'
 
 function Get-HygieneMaxScanAgeHour {
     <#
@@ -3756,6 +3768,12 @@ function Test-HygieneFindingStillTrue {
                 $rows = @(Get-HygRecheckRow -Query ("SELECT CI_ID, ModelName, IsDeployed, IsExpired, IsSuperseded, IsSuperseding, NumberOfDependentTS FROM SMS_ApplicationLatest WHERE ModelName = '{0}'" -f (ConvertTo-HygWqlLiteral $objectId)))
                 if ($rows.Count -ne 1) { return (& $result $false ('The application does not exist, or the site returned {0} rows for its model name.' -f $rows.Count)) }
                 $app = $rows[0]
+                if ($check -eq 'APP-02' -or $check -eq 'APP-03') {
+                    # The delete addresses the deployments of the application by CI_ID. The saved CI_ID must name this model now.
+                    $savedCi = [string](Get-HygFindingProperty -Object $fixData -Name 'CI_ID')
+                    if (-not $savedCi) { return (& $result $false 'The finding has no application CI_ID.') }
+                    if ([string][int]$app.CI_ID -ne $savedCi) { return (& $result $false 'The application has another CI_ID than in the scan.') }
+                }
                 if ($check -eq 'APP-02') {
                     if (-not ([bool]$app.IsExpired -and [bool]$app.IsDeployed)) { return (& $result $false 'The application is no longer retired with a deployment.') }
                     return (& $result $true 'The application is retired and has a deployment.')
@@ -3774,6 +3792,16 @@ function Test-HygieneFindingStillTrue {
                 }
                 elseif (-not $BeforeDelete -and -not [bool]$app.IsSuperseded) { return (& $result $false 'The application is no longer superseded.') }
                 return (& $result $true 'The application has no use.')
+            }
+            '^(APP-07|SUP-04|DEP-04)$' {
+                # The fix changes a rule of the application, then deletes its old revisions. The application must exist once.
+                # A statement that finds no old revision does nothing, so the delete statement needs no more than this.
+                if (-not $objectId) { return (& $result $false 'The finding has no application model name.') }
+                $lit = ConvertTo-HygWqlLiteral $objectId
+                $rows = @(Get-HygRecheckRow -Query ("SELECT CI_ID, IsExpired FROM SMS_ApplicationLatest WHERE ModelName = '{0}'" -f $lit))
+                if ($rows.Count -ne 1) { return (& $result $false ('The application does not exist, or the site returned {0} rows for its model name.' -f $rows.Count)) }
+                if ($check -eq 'APP-07' -and -not [bool]$rows[0].IsExpired) { return (& $result $false 'The application is not retired now.') }
+                return (& $result $true 'The application exists.')
             }
             '^APP-05$' {
                 if (-not $objectId) { return (& $result $false 'The finding has no application model name.') }
@@ -3854,7 +3882,8 @@ function Test-HygieneFindingStillTrue {
                 $windowName = [string](Get-HygFindingProperty -Object $fixData -Name 'Name')
                 if (-not $windowId -or -not $collectionId -or -not $windowName) { return (& $result $false 'The finding has no collection id, window name or window id.') }
                 # Remove-CMMaintenanceWindow takes a name, not an id. The delete is safe only when exactly one window of the
-                # collection has this name and that window has the saved id.
+                # collection has this name and that window has the saved id. The fix statement checks the same in the same
+                # statement as the delete (Get-HygMaintenanceWindowRemovalScript).
                 $named = @(Get-CMMaintenanceWindow -CollectionId $collectionId -ErrorAction Stop | Where-Object { [string]$_.Name -ceq $windowName })
                 if ($named.Count -ne 1) { return (& $result $false ('The collection has {0} maintenance windows with this name now. The delete needs exactly one.' -f $named.Count)) }
                 if ([string]$named[0].ServiceWindowID -cne $windowId) { return (& $result $false 'The maintenance window with this name is not the window of the scan.') }
@@ -5468,7 +5497,13 @@ function Read-HygienePreference {
     $prefs = Read-SuiteToolPrefs -Path $Path -Defaults (Get-HygienePreferenceDefault) -Site $Site -SiteKeys (Get-HygieneSiteKey)
     # The old default of SqlTrustServerCertificate was true, and every saved prefs file holds that value, chosen or not. Trust stays
     # on only when Options saved the choice (SqlTrustCertificateChosen). A saved true with no choice is read as false.
-    if (-not [bool]$prefs['SqlTrustCertificateChosen']) { $prefs['SqlTrustServerCertificate'] = $false }
+    if (-not [bool]$prefs['SqlTrustCertificateChosen']) {
+        if ([bool]$prefs['SqlTrustServerCertificate'] -and -not $script:HygieneTrustResetLogged) {
+            $script:HygieneTrustResetLogged = $true
+            Write-Log 'The saved setting Trust the SQL Server Certificate was on. It is off now, because no person chose it in Options. Select the box again in Options to trust the certificate of a lab SQL Server.' -Level WARN
+        }
+        $prefs['SqlTrustServerCertificate'] = $false
+    }
     # A file that cannot be read gives the defaults above. For the account that must not mean the signed-in account.
     $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
     $prefs.SiteDatabaseAccount = $(if ($database.Problem) { Get-SiteDatabaseUnreadableKind } else { $database.Account })

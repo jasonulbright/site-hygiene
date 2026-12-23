@@ -13,6 +13,9 @@
 - Delete applications, deployments and automatic deployment rules by id, not by name.
 - Validate the SQL Server certificate by default. Options has a setting for a lab certificate.
 - Show an error that names the certificate problem when the SQL Server certificate fails.
+- Log a warning when a saved SQL Server certificate trust is off now. Select the box again in Options.
+- Delete an expired maintenance window in one step, after a check of its id.
+- Check old application revisions again before Run Fix deletes them.
 
 ## [2026.12.19.0055] - 2026-12-19
 

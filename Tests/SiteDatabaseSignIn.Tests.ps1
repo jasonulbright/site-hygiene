@@ -483,6 +483,23 @@ Describe 'OK of the Options dialog' {
         [System.IO.File]::ReadAllText($script:Fx.SitePath) | Should -BeExactly $site
     }
 
+    It 'records the certificate choice of a person who selects the box, and records no trust when the box is clear' -ForEach @(
+        @{ Checked = $true }
+        @{ Checked = $false }
+    ) {
+        $script:cboSqlAccount.SelectedItem = [pscustomobject]@{ Tag = 'SignedInAccount' }
+        $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = New-Object System.Security.SecureString }
+        $script:chkSqlTrustCert.IsChecked = $Checked
+
+        & $script:OkClick
+
+        $script:dlg.Closed | Should -BeTrue
+        [bool]$global:Prefs.SqlTrustCertificateChosen | Should -Be $Checked
+        [bool]$global:Prefs.SqlTrustServerCertificate | Should -Be $Checked
+        $saved = Read-HygienePreference -Path $script:Fx.Path -Site $script:Fx.Site
+        [bool]$saved.SqlTrustServerCertificate | Should -Be $Checked
+    }
+
     It 'keeps the live settings when the save fails, so that Cancel does not use the typed ones' {
         $script:cboSqlAccount.SelectedItem = [pscustomobject]@{ Tag = 'SignedInAccount' }
         $script:pwdSqlPassword = [pscustomobject]@{ SecurePassword = New-Object System.Security.SecureString }
