@@ -16,6 +16,12 @@
 - Log a warning when a saved SQL Server certificate trust is off now. Select the box again in Options.
 - Delete an expired maintenance window in one step, after a check of its id.
 - Check old application revisions again before Run Fix deletes them.
+- Add a quote before a CSV cell that starts like a formula.
+- Replace the CSV file in one step, so an interrupted export keeps the old file.
+
+### Fixed
+
+- Restart the tool correctly when its folder name has a space.
 
 ## [2026.12.19.0055] - 2026-12-19
 

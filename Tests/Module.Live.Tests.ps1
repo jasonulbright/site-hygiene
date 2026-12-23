@@ -522,6 +522,25 @@ Describe 'Metrics history' {
         $rows.Count | Should -Be 3
     }
 
+    It 'writes the history with a byte order mark and leaves no temp file' {
+        Add-MetricsHistoryEntry -HistoryPath $script:hist
+        Add-MetricsHistoryEntry -HistoryPath $script:hist
+        $bytes = [IO.File]::ReadAllBytes($script:hist)
+        ('{0:X2}{1:X2}{2:X2}' -f $bytes[0], $bytes[1], $bytes[2]) | Should -Be 'EFBBBF'
+        @(Get-ChildItem -LiteralPath (Split-Path $script:hist -Parent) -Filter '*.tmp').Count | Should -Be 0
+    }
+
+    It 'keeps the old text and adds the row when the history file does not read as CSV' {
+        New-Item -ItemType Directory -Path (Split-Path $script:hist -Parent) -Force | Out-Null
+        Set-Content -LiteralPath $script:hist -Value @('"a","a"', '"1","2"') -Encoding ASCII
+        { Add-MetricsHistoryEntry -HistoryPath $script:hist } | Should -Not -Throw
+        $lines = @(Get-Content -LiteralPath $script:hist)
+        $lines.Count | Should -Be 3
+        $lines[0] | Should -Be '"a","a"'
+        $lines[1] | Should -Be '"1","2"'
+        $lines[2] | Should -BeLike '"20*'
+    }
+
     It 'does not throw when the history path cannot be written' {
         { Add-MetricsHistoryEntry -HistoryPath (Join-Path $script:dir "bad`0name.csv") } | Should -Not -Throw
         Should -Invoke Write-Log -ModuleName $script:Mod -Times 1 -Exactly -ParameterFilter { $Level -eq 'WARN' -and $Quiet }
@@ -564,6 +583,27 @@ Describe 'Table exports' {
         $out = Join-Path $script:dir 't.csv'
         { Export-HygieneTableCsv -DataTable $dt -OutputPath $out } | Should -Not -Throw
         @(Get-Content -LiteralPath $out -Encoding UTF8) | Should -Be @('"Name"')
+        ('{0:X2}{1:X2}{2:X2}' -f [IO.File]::ReadAllBytes($out)[0], [IO.File]::ReadAllBytes($out)[1], [IO.File]::ReadAllBytes($out)[2]) | Should -Be 'EFBBBF'
+    }
+
+    It 'puts a quote before a cell that starts like a formula, keeps number text, and writes a byte order mark' {
+        $dt = New-Table -Columns 'Name' -Rows @(@('=cmd'), @('@SUM(A1)'), @('+1+1'), @('-5'), @('Plain'))
+        $out = Join-Path $script:dir 'formula.csv'
+        Export-HygieneTableCsv -DataTable $dt -OutputPath $out
+        (@(Import-Csv -LiteralPath $out) | ForEach-Object Name) -join '|' | Should -Be ("'=cmd|'@SUM(A1)|'+1+1|-5|Plain")
+        $bytes = [IO.File]::ReadAllBytes($out)
+        ('{0:X2}{1:X2}{2:X2}' -f $bytes[0], $bytes[1], $bytes[2]) | Should -Be 'EFBBBF'
+    }
+
+    It 'replaces an existing CSV file and leaves no temp file' {
+        $dt = New-Table -Columns 'Name' -Rows @(, @('new'))
+        $out = Join-Path $script:dir 'replace.csv'
+        New-Item -ItemType Directory -Path $script:dir -Force | Out-Null
+        Set-Content -LiteralPath $out -Value 'old content' -Encoding ASCII
+        Export-HygieneTableCsv -DataTable $dt -OutputPath $out
+        (Get-Content -LiteralPath $out -Raw) | Should -Not -Match 'old content'
+        @(Import-Csv -LiteralPath $out)[0].Name | Should -Be 'new'
+        @(Get-ChildItem -LiteralPath $script:dir -Filter '*.tmp').Count | Should -Be 0
     }
 
     It 'marks failures with a glyph and bold, and good values with a check mark' {
