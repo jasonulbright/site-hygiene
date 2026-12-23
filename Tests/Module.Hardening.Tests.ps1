@@ -455,7 +455,12 @@ Describe 'Stop flag of the fix batch' {
         function Add-LogLine { param($Text, $Level) $null = $Text, $Level }
         function Set-StatusText { param($Text) $null = $Text }
         $script:Disposed = 0
-        function Dispose-BgWork { $script:Disposed++ }
+        # The stub has the name of the start script function that the Closing handler calls.
+        function Dispose-BgWork {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseApprovedVerbs', '', Justification = 'Stub with the name of the start script function.')]
+            param()
+            $script:Disposed++
+        }
         $body = Get-EventHandlerBlock -Path (Join-Path $script:AppRoot 'start-sitehygiene.ps1') -Target '$window' -EventName 'Add_Closing'
         $handler = [scriptblock]::Create($body)
         $script:BgPowerShell = [pscustomobject]@{}
