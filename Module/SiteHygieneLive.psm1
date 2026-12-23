@@ -38,9 +38,11 @@ function New-HygieneSqlParameter {
         Builds the Invoke-Sqlcmd parameter set for a site database query.
     .DESCRIPTION
         SqlServer module v22 encrypts by default and rejects a server
-        certificate it cannot validate. TrustServerCertificate keeps the
-        connection encrypted and skips the validation; it is passed only
-        when the installed Invoke-Sqlcmd has the parameter, because v21
+        certificate it cannot validate. The default of the tool is to
+        validate: TrustServerCertificate is off. When a person turns it on in
+        Options (a lab with a self-signed certificate), TrustServerCertificate
+        keeps the connection encrypted and skips the validation; it is passed
+        only when the installed Invoke-Sqlcmd has the parameter, because v21
         and SQLPS reject it.
     #>
     param(
@@ -70,6 +72,55 @@ function Test-HygieneSqlSignInFailed {
     return [bool]$script:HygieneSqlSignInFailed
 }
 
+function New-HygieneSqlConnectionString {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Builds a string in memory; changes no state.')]
+    <#
+    .SYNOPSIS
+        The connection string of a site database read with another account.
+    .DESCRIPTION
+        The connection is always encrypted (Encrypt is on). TrustServerCertificate is off unless the caller passes true: with
+        it off, the client validates the certificate of the SQL Server. The password is not part of the string.
+    #>
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$SQLServer,
+        [Parameter(Mandatory)][string]$SiteCode,
+        [bool]$TrustServerCertificate
+    )
+    $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+    $builder['Data Source'] = $SQLServer
+    $builder['Initial Catalog'] = "CM_$SiteCode"
+    $builder['Integrated Security'] = $true
+    $builder['Encrypt'] = $true
+    $builder['TrustServerCertificate'] = $TrustServerCertificate
+    $builder['ApplicationIntent'] = 'ReadOnly'
+    $builder['Application Name'] = 'Site Hygiene'
+    $builder['Connect Timeout'] = 30
+    return $builder.ConnectionString
+}
+
+function Get-HygieneSqlCertificateMessage {
+    <#
+    .SYNOPSIS
+        The text for the user when a SQL Server connection fails because of the server certificate, or an empty string.
+
+    .DESCRIPTION
+        The connection is encrypted and validates the certificate of the SQL Server (Encrypt is on and TrustServerCertificate
+        is off). The connection fails when the certificate is self-signed, has expired, comes from an authority that this
+        computer does not trust, or does not name the server. The text names the problem and the setting in Options.
+        It holds no password.
+    #>
+    [OutputType([string])]
+    param([Parameter(Mandatory)][System.Exception]$Exception, [string]$Server = '')
+    $all = New-Object System.Text.StringBuilder
+    $e = $Exception
+    $depth = 0
+    while ($null -ne $e -and $depth -lt 8) { [void]$all.Append([string]$e.Message).Append(' '); $e = $e.InnerException; $depth++ }
+    if ($all.ToString() -notmatch '(?i)certificate|SSL Provider|target principal name is incorrect') { return '' }
+    $on = $(if ($Server) { (' to {0}' -f $Server) } else { '' })
+    return ('The connection{0} failed because of the SQL Server certificate. This computer does not trust the certificate, or the certificate does not name the server. Install a certificate that this computer trusts on the SQL Server. In a lab with a self-signed certificate, select Trust the SQL Server Certificate in Options, Connection. That choice turns off the check of the certificate.' -f $on)
+}
+
 function Invoke-HygieneSqlQuery {
     # One site database read. SignIn is the account from Get-SiteDatabaseSignIn; $null is the signed-in account.
     param(
@@ -82,23 +133,22 @@ function Invoke-HygieneSqlQuery {
 
     if (-not $SignIn) {
         $sqlArgs = New-HygieneSqlParameter -SQLServer $SQLServer -SiteCode $SiteCode -Query $Query -TrustServerCertificate $TrustServerCertificate
-        return Invoke-Sqlcmd @sqlArgs
+        try { return Invoke-Sqlcmd @sqlArgs }
+        catch {
+            $certificate = Get-HygieneSqlCertificateMessage -Exception $_.Exception -Server $SQLServer
+            if (-not $certificate) { throw }
+            $script:HygieneSqlFailureText = $certificate
+            throw (New-Object System.InvalidOperationException -ArgumentList $certificate, $_.Exception)
+        }
     }
-    $builder = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-    $builder['Data Source'] = $SQLServer
-    $builder['Initial Catalog'] = "CM_$SiteCode"
-    $builder['Integrated Security'] = $true
-    $builder['Encrypt'] = $true
-    $builder['TrustServerCertificate'] = $TrustServerCertificate
-    $builder['ApplicationIntent'] = 'ReadOnly'
-    $builder['Application Name'] = 'Site Hygiene'
-    $builder['Connect Timeout'] = 30
+    $connectionString = New-HygieneSqlConnectionString -SQLServer $SQLServer -SiteCode $SiteCode -TrustServerCertificate $TrustServerCertificate
     try {
-        Invoke-SiteDatabaseQuery -ConnectionString $builder.ConnectionString -Query $Query -SignIn $SignIn -TimeoutSeconds $script:HygieneSqlTimeoutSeconds
+        Invoke-SiteDatabaseQuery -ConnectionString $connectionString -Query $Query -SignIn $SignIn -TimeoutSeconds $script:HygieneSqlTimeoutSeconds
     }
     catch {
         if (Test-SiteDatabaseSignInFailure -Exception $_.Exception) { $script:HygieneSqlSignInFailed = $true }
-        $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $SQLServer -Database "CM_$SiteCode"
+        $message = Get-HygieneSqlCertificateMessage -Exception $_.Exception -Server $SQLServer
+        if (-not $message) { $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $SQLServer -Database "CM_$SiteCode" }
         if (-not $message) { throw }
         $script:HygieneSqlFailureText = $message
         throw (New-Object System.InvalidOperationException -ArgumentList $message, $_.Exception)

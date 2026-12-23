@@ -25,7 +25,7 @@ BeforeAll {
     function New-FixApp {
         param([string]$Name, [bool]$Deployed = $false, [bool]$Expired = $false, [bool]$Superseded = $false)
         [PSCustomObject]@{
-            CI_ID = 1; ModelName = 'ScopeId_A/Application_1'; Name = $Name; IsDeployed = $Deployed; IsExpired = $Expired
+            CI_ID = 1; ModelName = ('{0}/m' -f $Name); Name = $Name; IsDeployed = $Deployed; IsExpired = $Expired
             IsSuperseded = $Superseded; IsSuperseding = $false; PackageID = ''; DateCreated = (Get-Date).AddDays(-400)
         }
     }
@@ -41,21 +41,21 @@ BeforeAll {
         }
         $retired = [PSCustomObject]@{ Applications = @(New-FixApp -Name $Name -Deployed $true -Expired $true) }
         $superseded = [PSCustomObject]@{ Applications = @(New-FixApp -Name $Name -Deployed $true -Superseded $true) }
-        $expired = [PSCustomObject]@{ AppDeployments = @([PSCustomObject]@{ ApplicationName = $Name; CollectionName = $Second; TargetCollectionID = 'XYZ00001'; ExpirationTime = (Get-Date).AddDays(-3) }) }
+        $expired = [PSCustomObject]@{ AppDeployments = @([PSCustomObject]@{ ApplicationName = $Name; CollectionName = $Second; TargetCollectionID = 'XYZ00001'; ExpirationTime = (Get-Date).AddDays(-3); AssignmentUniqueID = ('{0}-id' -f $Name) }) }
         $adrs = [PSCustomObject]@{ AutoDeploymentRules = @(
                 [PSCustomObject]@{ Name = $Name; AutoDeploymentEnabled = $true; LastRunTime = $null; LastErrorCode = 5 }
-                [PSCustomObject]@{ Name = $Name; AutoDeploymentEnabled = $false; LastRunTime = $null; LastErrorCode = 0 }
+                [PSCustomObject]@{ Name = $Name; AutoDeploymentID = ('{0}-adr' -f $Name); AutoDeploymentEnabled = $false; LastRunTime = $null; LastErrorCode = 0 }
                 [PSCustomObject]@{ Name = $Name; AutoDeploymentEnabled = $true; LastRunTime = (Get-Date).AddDays(-400); LastErrorCode = 0 }) }
         $windows = [PSCustomObject]@{
             Collections        = @([PSCustomObject]@{ CollectionID = 'XYZ00001'; Name = $Second })
-            MaintenanceWindows = @([PSCustomObject]@{ CollectionID = 'XYZ00001'; Name = $Name; RecurrenceType = 1; StartTime = (Get-Date).AddDays(-30); Duration = 60; IsEnabled = $true })
+            MaintenanceWindows = @([PSCustomObject]@{ CollectionID = 'XYZ00001'; Name = $Name; ServiceWindowID = ('{0}-w' -f $Name); RecurrenceType = 1; StartTime = (Get-Date).AddDays(-30); Duration = 60; IsEnabled = $true })
         }
-        @{ Check = 'APP-01'; Finding = @(Test-HygAppNoReferences -Data $data); Names = @($Name) }
-        @{ Check = 'APP-02'; Finding = @(Test-HygAppRetiredDeployed -Data $retired); Names = @($Name) }
-        @{ Check = 'APP-03'; Finding = @(Test-HygAppSupersededDeployed -Data $superseded); Names = @($Name) }
-        @{ Check = 'DPL-01'; Finding = @(Test-HygDeploymentExpired -Data $expired); Names = @($Name, $Second) }
+        @{ Check = 'APP-01'; Finding = @(Test-HygAppNoReferences -Data $data); Names = @(('{0}/m' -f $Name)) }
+        @{ Check = 'APP-02'; Finding = @(Test-HygAppRetiredDeployed -Data $retired); Names = @() }
+        @{ Check = 'APP-03'; Finding = @(Test-HygAppSupersededDeployed -Data $superseded); Names = @() }
+        @{ Check = 'DPL-01'; Finding = @(Test-HygDeploymentExpired -Data $expired); Names = @(('{0}-id' -f $Name)) }
         @{ Check = 'UPD-03 error'; Finding = @(Test-HygAdrChecks -Data $adrs | Select-Object -Skip 0 -First 1); Names = @($Name) }
-        @{ Check = 'UPD-03 disabled'; Finding = @(Test-HygAdrChecks -Data $adrs | Select-Object -Skip 1 -First 1); Names = @($Name) }
+        @{ Check = 'UPD-03 disabled'; Finding = @(Test-HygAdrChecks -Data $adrs | Select-Object -Skip 1 -First 1); Names = @(('{0}-adr' -f $Name)) }
         @{ Check = 'UPD-03 stale'; Finding = @(Test-HygAdrChecks -Data $adrs | Select-Object -Skip 2 -First 1); Names = @($Name) }
         @{ Check = 'COL-10'; Finding = @(Test-HygMaintenanceWindowExpired -Data $windows); Names = @($Name) }
     }
@@ -71,6 +71,8 @@ Describe 'Invoke-HygieneFix' {
         Mock Get-Location { [PSCustomObject]@{ Provider = [PSCustomObject]@{ Name = 'CMSite' } } } -ModuleName SiteHygieneCommon
         Mock Remove-CMApplication { 'removed' } -ModuleName SiteHygieneCommon
         Mock Remove-CMPackage { 'package removed' } -ModuleName SiteHygieneCommon
+        # The re-check has its own tests (Module.Hardening.Tests.ps1). Here the finding is still true.
+        Mock Test-HygieneFindingStillTrue { [pscustomobject]@{ IsTrue = $true; Reason = 'ok' } } -ModuleName SiteHygieneCommon
     }
 
     It 'runs the script, returns its output and logs the script and the outcome' {
@@ -219,17 +221,23 @@ Describe 'Fix scripts with names that carry quotes' {
 }
 
 Describe 'Fix scripts with names that carry wildcard characters' {
-    It 'selects <Check> by exact name' -ForEach @(
-        @{ Check = 'APP-01'; Cmdlet = 'Remove-CMApplication' }
-        @{ Check = 'APP-02'; Cmdlet = 'Get-CMApplicationDeployment' }
-        @{ Check = 'APP-03'; Cmdlet = 'Get-CMApplicationDeployment' }
-        @{ Check = 'DPL-01'; Cmdlet = 'Get-CMApplicationDeployment' }
-        @{ Check = 'UPD-03 disabled'; Cmdlet = 'Get-CMAutoDeploymentRule' }
-        @{ Check = 'COL-10'; Cmdlet = 'Remove-CMMaintenanceWindow' }
+    It 'addresses <Check> by an id and holds no name' -ForEach @(
+        @{ Check = 'APP-01'; Cmdlet = 'Remove-CMApplication -ModelName' }
+        @{ Check = 'APP-02'; Cmdlet = 'Remove-CMApplicationDeployment -DeploymentId' }
+        @{ Check = 'APP-03'; Cmdlet = 'Remove-CMApplicationDeployment -DeploymentId' }
+        @{ Check = 'DPL-01'; Cmdlet = 'Remove-CMApplicationDeployment -DeploymentId' }
+        @{ Check = 'UPD-03 disabled'; Cmdlet = 'Remove-CMSoftwareUpdateAutoDeploymentRule -Id' }
     ) {
         $row = @(Get-NameFinding -Name 'Tools [x64] *' | Where-Object { $_.Check -eq $Check })[0]
         $text = [string]$row.Finding[0].FixScript
-        $text | Should -Match ('{0} .*-DisableWildcardHandling' -f $Cmdlet) -Because 'a [ ], * or ? in a name is a pattern for the cmdlet unless wildcard handling is off'
+        $text | Should -Match ([regex]::Escape($Cmdlet))
+        $text | Should -Not -Match '-Name\b' -Because 'the delete must not address the object by its name'
+        $text | Should -Not -Match '-MaintenanceWindowName|-ApplicationName|-CollectionName'
+    }
+
+    It 'keeps wildcard handling off for the one delete that takes a name (COL-10)' {
+        $row = @(Get-NameFinding -Name 'Tools [x64] *' | Where-Object { $_.Check -eq 'COL-10' })[0]
+        [string]$row.Finding[0].FixScript | Should -Match 'Remove-CMMaintenanceWindow .*-DisableWildcardHandling'
     }
 }
 

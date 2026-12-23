@@ -32,7 +32,7 @@ $script:CmStubDefinition = {
         $Id, $Name, $ModelName, $CollectionId, $CollectionName, $DeploymentId, $Query, $Option, $PackageType,
         $MaintenanceTaskName, $SiteCode, $Enabled, $Revision, $AutoInstall, $Publisher, $RefreshType,
         $MaintenanceWindowName, $ApplicationName,
-        [switch]$Fast, [switch]$Force, [switch]$AllSite
+        [switch]$Fast, [switch]$Force, [switch]$AllSite, [switch]$DisableWildcardHandling
     )
     process { }
 }
@@ -169,6 +169,14 @@ function Get-FixScriptText {
         for ($i = 0; $i -lt $els.Count - 1; $i++) {
             if ($els[$i] -isnot [System.Management.Automation.Language.CommandParameterAst] -or $els[$i].ParameterName -ne 'FixScript') { continue }
             $arg = $els[$i + 1]
+            # A fix script that depends on an id is written as $(if (...) { 'script' -f ... } else { '# guidance' }): each string is a text.
+            if ($arg -is [System.Management.Automation.Language.SubExpressionAst]) {
+                foreach ($str in @($arg.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true))) {
+                    if ($str.Parent -is [System.Management.Automation.Language.CommandAst] -and $str.Parent.GetCommandName() -eq $str.Value) { continue }
+                    @{ Line = $f.Extent.StartLineNumber; Text = [regex]::Replace($str.Value, '\{\d+\}', 'X') }
+                }
+                continue
+            }
             if ($arg -is [System.Management.Automation.Language.ParenExpressionAst]) { $arg = $arg.Pipeline.PipelineElements[0].Expression }
             if ($arg -is [System.Management.Automation.Language.BinaryExpressionAst]) { $arg = $arg.Left }
             if ($arg -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $arg -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {

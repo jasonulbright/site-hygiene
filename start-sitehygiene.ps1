@@ -778,6 +778,15 @@ function Test-FixRunning {
     return $true
 }
 
+function Test-RunFixScanFresh {
+    # True when the last scan is young enough for Run Fix. Otherwise it logs the refusal and says why.
+    $fresh = Test-HygieneScanFresh -ScanTime $script:LastScanTime -Now (Get-Date) -MaxAgeHours (Get-HygieneMaxScanAgeHour -Prefs $global:Prefs)
+    if ($fresh.Fresh) { return $true }
+    Add-LogLine ('Run Fix refused. {0}' -f $fresh.Message) -Level WARN
+    Set-StatusText 'Run Fix refused - scan again.'
+    return $false
+}
+
 function Test-BgBusy {
     param([Parameter(Mandatory)][string]$Action)
     if ($script:BgPowerShell) {
@@ -817,21 +826,32 @@ $btnRunFix.Add_Click({
     if ($rows.Count -eq 0) { return }
     if (Test-BgBusy -Action 'Run Fix') { return }
 
+    # A fix changes the site from the list of the last scan. An old list can name an object that is in use now.
+    if (-not (Test-RunFixScanFresh)) { return }
+
     $scriptLines = @($rows | ForEach-Object { ('[{0}] {1}' -f $_.CheckId, $_.FixScript) })
     $title = if ($rows.Count -eq 1) { ('Run Fix for {0}?' -f $rows[0].CheckId) } else { ('Run {0} Fixes?' -f $rows.Count) }
     $msg = ("This runs the following against site {0}:`r`n`r`n{1}" -f $global:Prefs.SiteCode, ($scriptLines -join "`r`n"))
     if (-not (Show-ConfirmDialog -Title $title -Message $msg -Owner $window)) { return }
+    # The confirm dialog can stay open for a long time. The age of the scan is checked again before the fixes start.
+    if (-not (Test-RunFixScanFresh)) { return }
 
     Initialize-BgRunspace
     Dispose-BgWork
     $script:BgKind = 'Fix'
     foreach ($row in $rows) { Add-LogLine ('Run Fix [{0}] {1}: {2}' -f $row.CheckId, $row.ObjectName, $row.FixScript) }
     $btnRunFix.IsEnabled = $false
-    $script:BgState = [hashtable]::Synchronized(@{ Done = $false; Results = $null; ErrorMsg = $null })
+    # Stop is the stop flag of the batch. Cancel on the progress overlay sets it. The batch reads it between statements
+    # and between fixes, so no statement is cut in the middle.
+    $script:BgState = [hashtable]::Synchronized(@{ Done = $false; Results = $null; ErrorMsg = $null; Stop = $false; Stopped = $false })
+    $txtProgressTitle.Text = 'Running Fixes...'
+    $txtProgressStep.Text  = ('{0} to run. Cancel stops after the current step.' -f $(if ($rows.Count -eq 1) { '1 fix' } else { ('{0} fixes' -f $rows.Count) }))
+    $btnCancelScan.IsEnabled = $true
+    $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
     $script:BgInfoIndex = 0
     # Rows are keyed back to results by SuppressKey; the bg runspace gets
     # detached copies so it never touches WPF-bound objects.
-    $findings = @($rows | ForEach-Object { [pscustomobject]@{ CheckId = $_.CheckId; ObjectName = $_.ObjectName; FixScript = $_.FixScript; SuppressKey = $_.SuppressKey } })
+    $findings = @($rows | ForEach-Object { [pscustomobject]@{ CheckId = $_.CheckId; ObjectName = $_.ObjectName; ObjectId = $_.ObjectId; ObjectType = $_.ObjectType; FixData = $_.FixData; FixScript = $_.FixScript; SuppressKey = $_.SuppressKey } })
     $script:FixRowsByKey = @{}
     foreach ($row in $rows) { $script:FixRowsByKey[[string]$row.SuppressKey] = $row }
 
@@ -846,11 +866,7 @@ $btnRunFix.Add_Click({
                         $State.ErrorMsg = "Failed to connect to site $SiteCode (SMS Provider $SMSProvider)."; return
                     }
                 }
-                $results = @{}
-                foreach ($f in @($Findings)) {
-                    $results[[string]$f.SuppressKey] = Invoke-HygieneFix -Finding $f -Confirm:$false
-                }
-                $State.Results = $results
+                $State.Results = Invoke-HygieneFixBatch -Finding @($Findings) -State $State -Confirm:$false
             }
             catch { $State.ErrorDetail = (@(Format-HygErrorText -ErrorRecord $_) -join ' | '); $State.ErrorMsg = 'An error occurred. The log file has the details.' }
             finally { $State.Done = $true }
@@ -873,6 +889,8 @@ $btnRunFix.Add_Click({
         Read-BgInformationStream
         if (-not ($script:BgState -and $script:BgState.Done)) { return }
         Complete-BgInvoke
+        $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+        $btnCancelScan.IsEnabled = $true
 
         if ($script:BgState.ErrorMsg) {
             foreach ($row in $script:FixRowsByKey.Values) { $row.FixState = 'Failed' }
@@ -881,7 +899,7 @@ $btnRunFix.Add_Click({
             Set-StatusText 'Fix failed - see log.'
         }
         else {
-            $fixed = 0; $failed = 0
+            $fixed = 0; $failed = 0; $skipped = 0; $notRun = 0
             foreach ($key in $script:FixRowsByKey.Keys) {
                 $row = $script:FixRowsByKey[$key]
                 $result = $script:BgState.Results[$key]
@@ -889,14 +907,27 @@ $btnRunFix.Add_Click({
                     $row.FixState = 'Fixed'; $fixed++
                     if ($result.Output) { Add-LogLine ('Fix output [{0}]: {1}' -f $row.CheckId, $result.Output) }
                 }
+                elseif ($result -and $result.Skipped) {
+                    $row.FixState = 'Failed'; $skipped++
+                    Write-Log ('Fix skipped [{0}] {1}: {2}' -f $row.CheckId, $row.ObjectName, $result.ErrorMessage) -Level WARN -Quiet
+                    Add-LogLine ('Fix skipped [{0}] {1}. {2}' -f $row.CheckId, $row.ObjectName, $result.ErrorMessage) -Level WARN
+                }
+                elseif ($result -and $result.Interrupted) {
+                    $row.FixState = 'Failed'; $failed++
+                    Add-LogLine ('Fix interrupted [{0}] {1}. {2} Check the site, then scan again.' -f $row.CheckId, $row.ObjectName, $result.ErrorMessage) -Level WARN
+                }
+                elseif ($script:BgState.Stopped -and $result -and $result.ErrorMessage -like 'Not run:*') {
+                    $notRun++
+                }
                 else {
                     $row.FixState = 'Failed'; $failed++
                     if ($result -and $result.ErrorMessage) { Write-Log ('Fix failed [{0}] {1}: {2}' -f $row.CheckId, $row.ObjectName, $result.ErrorMessage) -Level WARN -Quiet }
                     Add-LogLine ('Fix failed [{0}] {1}. {2}' -f $row.CheckId, $row.ObjectName, $(if ($result) { 'The log file has the details.' } else { 'The fix returned no result.' })) -Level WARN
                 }
             }
-            Add-LogLine ('Run Fix complete: {0} fixed, {1} failed. Rescan to confirm.' -f $fixed, $failed)
-            Set-StatusText $(if ($failed -eq 0) { 'Fix(es) applied - rescan to confirm.' } else { 'Some fixes failed - see log.' })
+            if ($script:BgState.Stopped) { Add-LogLine ('Run Fix stopped by the user: {0} fixed, {1} failed, {2} skipped, {3} not run. Rescan to confirm.' -f $fixed, $failed, $skipped, $notRun) -Level WARN }
+            else { Add-LogLine ('Run Fix complete: {0} fixed, {1} failed, {2} skipped. Rescan to confirm.' -f $fixed, $failed, $skipped) }
+            Set-StatusText $(if ($script:BgState.Stopped) { 'Run Fix stopped - rescan to confirm.' } elseif ($failed -eq 0 -and $skipped -eq 0) { 'Fix(es) applied - rescan to confirm.' } else { 'Some fixes failed or were skipped - see log.' })
         }
         $script:FixRowsByKey = @{}
         $gridFindings.Items.Refresh()
@@ -1066,6 +1097,16 @@ $btnScan.Add_Click({ Invoke-Scan })
 $btnCancelScan.Add_Click({
     if (-not $script:BgPowerShell) { return }
     $kind = $script:BgKind
+    # Run Fix is never cut in the middle of a statement. Cancel sets the stop flag; the batch ends after the current
+    # step and the window reports the result. The runspace stays until then.
+    if ($kind -eq 'Fix') {
+        if ($script:BgState) { $script:BgState['Stop'] = $true }
+        $btnCancelScan.IsEnabled = $false
+        $txtProgressStep.Text = 'Stopping after the current step...'
+        Add-LogLine 'Run Fix: Cancel was selected. The fix stops after the current step.' -Level WARN
+        Set-StatusText 'Stopping Run Fix after the current step...'
+        return
+    }
     # The stop lands when the in-flight provider call returns; the runspace
     # is discarded so the next operation never queues behind a stuck pipeline.
     Reset-BgConnection
@@ -2197,8 +2238,8 @@ function Show-OptionsDialog {
                 <TextBlock Style="{StaticResource OptLabel}" Text="Password"/>
                 <PasswordBox x:Name="pwdSqlPassword" ToolTip="Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password." FontSize="12" Padding="6,4,6,4"/>
                 <TextBlock x:Name="txtSqlPasswordSaved" Style="{StaticResource OptHint}" Text="A value is saved. Leave this empty to keep it." Visibility="Collapsed"/>
-                <CheckBox x:Name="chkSqlTrustCert" ToolTip="Connect to SQL Server without validating its certificate, while the connection stays encrypted." Content="Trust the SQL Server Certificate" FontSize="12" Margin="0,10,0,0"/>
-                <TextBlock Style="{StaticResource OptHint}" Text="The connection stays encrypted, but the app does not validate the server certificate. Clear this box when this computer trusts the SQL Server certificate."/>
+                <CheckBox x:Name="chkSqlTrustCert" ToolTip="Warning: connect to SQL Server without validating its certificate. Use this only in a lab with a self-signed certificate." Content="Trust the SQL Server Certificate" FontSize="12" Margin="0,10,0,0"/>
+                <TextBlock Style="{StaticResource OptHint}" Text="Warning: the connection stays encrypted, but the app does not check who owns the server certificate. A person on the network can then read the queries and the sign-in. Select this box only in a lab with a self-signed certificate. Leave it clear when this computer trusts the SQL Server certificate."/>
             </StackPanel>
             </ScrollViewer>
             <StackPanel x:Name="paneScope" Visibility="Collapsed">
@@ -2444,6 +2485,12 @@ function Show-OptionsDialog {
         $next.SMSProvider = $newProvider
         $next.SQLServer   = $newSql
         $next.SqlTrustServerCertificate = [bool]$chkSqlTrustCert.IsChecked
+        # Chosen records that a person selected the box. A saved true without it is read as false.
+        $next.SqlTrustCertificateChosen = [bool]$chkSqlTrustCert.IsChecked
+        if ([bool]$chkSqlTrustCert.IsChecked -ne [bool]$global:Prefs.SqlTrustServerCertificate) {
+            if ($next.SqlTrustServerCertificate) { Add-LogLine 'Options: Trust the SQL Server Certificate is ON. The app does not validate the SQL Server certificate.' -Level WARN }
+            else { Add-LogLine 'Options: Trust the SQL Server Certificate is OFF. The app validates the SQL Server certificate.' }
+        }
         # Only a change in this dialog writes the account: another window can have saved since this one read it.
         $databaseChanged = [bool]($account -and ($account -cne [string]$loadedKind -or $sqlUser -cne ([string]$database.UserName).Trim() -or $typed.Length -gt 0))
         $entryName = ''

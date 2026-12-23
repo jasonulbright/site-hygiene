@@ -310,7 +310,7 @@ Describe 'Suppression keys and preferences' {
         $p.AutoRefreshMinutes | Should -Be 15
         $p.InactiveThresholdDays | Should -Be 14
         $p.AlertCompliancePct | Should -Be 80
-        $p.SqlTrustServerCertificate | Should -BeTrue
+        $p.SqlTrustServerCertificate | Should -BeFalse
         $p.SiteCode = 'ABC'
         Save-ShPreferences -Prefs $p
         (Get-ShPreferences).SiteCode | Should -Be 'ABC'
@@ -638,7 +638,7 @@ Describe 'Add-RelationshipTreeNodes' {
 
 Describe 'A Run Fix that does not start leaves the window free (Q-143)' {
     It 'does not keep the mark of a running fix' {
-        foreach ($text in @(Get-ScriptFunctionText -Path $script:ShellPath -Name 'Test-FixRunning')) { . ([scriptblock]::Create($text)) }
+        foreach ($text in @(Get-ScriptFunctionText -Path $script:ShellPath -Name 'Test-FixRunning', 'Test-RunFixScanFresh')) { . ([scriptblock]::Create($text)) }
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
         $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
                     $n.Member.Extent.Text -eq 'Add_Click' -and $n.Expression.Extent.Text -eq '$btnRunFix' }, $true))
@@ -658,6 +658,13 @@ Describe 'A Run Fix that does not start leaves the window free (Q-143)' {
         Set-Item -Path 'function:Write-Log' -Value { param($Message, $Level, [switch]$Quiet) $null = $Message, $Level, $Quiet }
         $global:Prefs = @{ SiteCode = 'XYZ'; SMSProvider = 'sms01' }
         $btnRunFix = [pscustomobject]@{ IsEnabled = $true }
+        # A fresh scan: Run Fix refuses an old or missing scan before it starts (G2-06).
+        $script:LastScanTime = Get-Date
+        Add-Type -AssemblyName PresentationFramework, WindowsBase -ErrorAction SilentlyContinue
+        $txtProgressTitle = [pscustomobject]@{ Text = '' }
+        $txtProgressStep = [pscustomobject]@{ Text = '' }
+        $btnCancelScan = [pscustomobject]@{ IsEnabled = $false }
+        $progressOverlay = [pscustomobject]@{ Visibility = 'Collapsed' }
         $window = $null
         $script:BgPowerShell = $null
         $script:BgKind = ''
@@ -666,5 +673,61 @@ Describe 'A Run Fix that does not start leaves the window free (Q-143)' {
         Test-FixRunning -Action 'Close' | Should -BeFalse
         $btnRunFix.IsEnabled | Should -BeTrue
         $script:Reported -join '|' | Should -Match 'Run Fix did not start\. Nothing was changed\.'
+    }
+
+    It 'refuses to start when the scan is older than the limit, and says to scan again' {
+        foreach ($text in @(Get-ScriptFunctionText -Path $script:ShellPath -Name 'Test-FixRunning', 'Test-RunFixScanFresh')) { . ([scriptblock]::Create($text)) }
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
+        $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $n.Member.Extent.Text -eq 'Add_Click' -and $n.Expression.Extent.Text -eq '$btnRunFix' }, $true))
+        $body = $found[0].Arguments[0].ScriptBlock.Extent.Text
+        $handler = [scriptblock]::Create($body.Substring(1, $body.Length - 2))
+        $script:Reported = New-Object System.Collections.Generic.List[string]
+        $script:Confirmed = $false
+        function Get-RunnableSelection { [pscustomobject]@{ CheckId = 'APP-01'; ObjectName = 'One'; FixScript = 'fix'; SuppressKey = 'k' } }
+        function Test-BgBusy { param($Action) $null = $Action; $false }
+        function Show-ConfirmDialog { param($Title, $Message, $Owner) $null = $Title, $Message, $Owner; $script:Confirmed = $true; $true }
+        function Add-LogLine { param($Message, $Level) $null = $Level; $script:Reported.Add([string]$Message) }
+        function Set-StatusText { param($Text) $null = $Text }
+        $global:Prefs = @{ SiteCode = 'XYZ'; SMSProvider = 'sms01' }
+        $btnRunFix = [pscustomobject]@{ IsEnabled = $true }
+        $script:LastScanTime = (Get-Date).AddHours(-30)
+        $window = $null
+        $script:BgPowerShell = $null
+        $script:BgKind = ''
+
+        & $handler
+        $script:Confirmed | Should -BeFalse
+        $script:Reported -join '|' | Should -Match 'Scan again'
+        $script:BgPowerShell | Should -BeNullOrEmpty
+    }
+
+    It 'checks the age of the scan again after the confirm dialog, and starts nothing when it turned stale' {
+        foreach ($text in @(Get-ScriptFunctionText -Path $script:ShellPath -Name 'Test-FixRunning', 'Test-RunFixScanFresh')) { . ([scriptblock]::Create($text)) }
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
+        $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $n.Member.Extent.Text -eq 'Add_Click' -and $n.Expression.Extent.Text -eq '$btnRunFix' }, $true))
+        $body = $found[0].Arguments[0].ScriptBlock.Extent.Text
+        $handler = [scriptblock]::Create($body.Substring(1, $body.Length - 2))
+        $script:Reported = New-Object System.Collections.Generic.List[string]
+        $script:Started = $false
+        $script:LastScanTime = (Get-Date).AddHours(-1)
+        function Get-RunnableSelection { [pscustomobject]@{ CheckId = 'APP-01'; ObjectName = 'One'; FixScript = 'fix'; SuppressKey = 'k' } }
+        function Test-BgBusy { param($Action) $null = $Action; $false }
+        # The user leaves the dialog open: when it closes with Yes, the scan is old.
+        function Show-ConfirmDialog { param($Title, $Message, $Owner) $null = $Title, $Message, $Owner; $script:LastScanTime = (Get-Date).AddHours(-30); $true }
+        function Initialize-BgRunspace { $script:Started = $true }
+        function Add-LogLine { param($Message, $Level) $null = $Level; $script:Reported.Add([string]$Message) }
+        function Set-StatusText { param($Text) $null = $Text }
+        $global:Prefs = @{ SiteCode = 'XYZ'; SMSProvider = 'sms01' }
+        $btnRunFix = [pscustomobject]@{ IsEnabled = $true }
+        $window = $null
+        $script:BgPowerShell = $null
+        $script:BgKind = ''
+
+        & $handler
+        $script:Started | Should -BeFalse
+        $script:Reported -join '|' | Should -Match 'Run Fix refused'
+        $btnRunFix.IsEnabled | Should -BeTrue
     }
 }
