@@ -694,7 +694,9 @@ function Get-HygieneData {
                 $p = $_.PSObject.Properties['LastRunTime'];           if ($p) { $lastRun = $p.Value }
                 $p = $_.PSObject.Properties['LastErrorCode'];         if ($p) { $lastError = [int]$p.Value }
                 $p = $_.PSObject.Properties['AutoDeploymentEnabled']; if ($p) { $enabled = [bool]$p.Value }
-                [pscustomobject]@{ Name = [string]$_.Name; AutoDeploymentEnabled = $enabled; LastRunTime = $lastRun; LastErrorCode = $lastError }
+                $adrId = ''
+                $p = $_.PSObject.Properties['AutoDeploymentID'];      if ($p -and $null -ne $p.Value) { $adrId = [string]$p.Value }
+                [pscustomobject]@{ Name = [string]$_.Name; AutoDeploymentID = $adrId; AutoDeploymentEnabled = $enabled; LastRunTime = $lastRun; LastErrorCode = $lastError }
             }
         } }
         MaintenanceTasks = @{ Label = 'site maintenance tasks'; Run = {
@@ -959,6 +961,7 @@ function Get-HygieneData {
                     [pscustomobject]@{
                         CollectionID   = [string]$id
                         Name           = [string]$_.Name
+                        ServiceWindowID = [string]$_.ServiceWindowID
                         RecurrenceType = [int]$_.RecurrenceType
                         StartTime      = $_.StartTime
                         Duration       = [int]$_.Duration
@@ -969,7 +972,7 @@ function Get-HygieneData {
             if ($skipped -gt 0) { $notes.Add("maintenance windows: $skipped of $($targets.Count) collections could not be read and were skipped (first: $firstSkip); COL-10 may miss expired windows") }
         } }
         AppDeployments = @{ Label = 'application deployments'; Run = {
-            Invoke-CMWmiQuery -Query 'SELECT ApplicationName, CollectionName, TargetCollectionID, ExpirationTime FROM SMS_ApplicationAssignment' -Option Fast -ErrorAction Stop | ForEach-Object {
+            Invoke-CMWmiQuery -Query 'SELECT ApplicationName, CollectionName, TargetCollectionID, ExpirationTime, AssignmentUniqueID FROM SMS_ApplicationAssignment' -Option Fast -ErrorAction Stop | ForEach-Object {
                 # A deployment without an expiration reads null.
                 $expTime = $null
                 $p = $_.PSObject.Properties['ExpirationTime']
@@ -979,6 +982,7 @@ function Get-HygieneData {
                     CollectionName     = [string]$_.CollectionName
                     TargetCollectionID = [string]$_.TargetCollectionID
                     ExpirationTime     = $expTime
+                    AssignmentUniqueID = [string]$_.AssignmentUniqueID
                 }
             }
         } }
@@ -1060,7 +1064,7 @@ function Test-HygAppNoReferences {
             -ObjectType 'Application' -ObjectId ([string]$app.ModelName) -ObjectName $app.Name `
             -Evidence ("No deployments, no task sequence references, not part of any supersedence relationship, not a dependency target; created {0}, older than the {1}-day grace window." -f $app.DateCreated, $minAge) `
             -Recommendation 'Candidate for retirement and removal. Verify no out-of-band use (scripts, documentation) before deleting.' `
-            -FixScript ("Remove-CMApplication -Name '{0}' -DisableWildcardHandling -Force" -f (ConvertTo-HygQuotedLiteral $app.Name))
+            -FixScript ("Remove-CMApplication -ModelName '{0}' -Force" -f (ConvertTo-HygQuotedLiteral $app.ModelName))
     }
 }
 
@@ -1078,7 +1082,8 @@ function Test-HygAppRetiredDeployed {
             -ObjectType 'Application' -ObjectId ([string]$app.ModelName) -ObjectName $app.Name `
             -Evidence 'Application is retired (expired) but still has active deployments; clients targeted by them cannot install it.' `
             -Recommendation 'Remove the deployments, or reinstate the application if retiring it was a mistake.' `
-            -FixScript ("Get-CMApplicationDeployment -Name '{0}' -DisableWildcardHandling | Remove-CMApplicationDeployment -Force" -f (ConvertTo-HygQuotedLiteral $app.Name))
+            -FixData ([pscustomobject]@{ CI_ID = [int]$app.CI_ID }) `
+            -FixScript ('Get-CMApplicationDeployment -SmsObjectId {0} | ForEach-Object {{ Remove-CMApplicationDeployment -DeploymentId $_.AssignmentUniqueID -Force }}' -f [int]$app.CI_ID)
     }
 }
 
@@ -1097,7 +1102,8 @@ function Test-HygAppSupersededDeployed {
             -ObjectType 'Application' -ObjectId ([string]$app.ModelName) -ObjectName $app.Name `
             -Evidence 'Application is superseded by a newer application but its own deployments are still active.' `
             -Recommendation 'Deploy the superseding application and retire these deployments so clients converge on the replacement.' `
-            -FixScript ("Get-CMApplicationDeployment -Name '{0}' -DisableWildcardHandling | Remove-CMApplicationDeployment -Force" -f (ConvertTo-HygQuotedLiteral $app.Name))
+            -FixData ([pscustomobject]@{ CI_ID = [int]$app.CI_ID }) `
+            -FixScript ('Get-CMApplicationDeployment -SmsObjectId {0} | ForEach-Object {{ Remove-CMApplicationDeployment -DeploymentId $_.AssignmentUniqueID -Force }}' -f [int]$app.CI_ID)
     }
 }
 
@@ -1435,12 +1441,15 @@ function Test-HygDeploymentExpired {
         # SMS_ApplicationAssignment exposes ExpirationTime only (no enable
         # flag); a deployment with no expiration reads null and is skipped.
         if (-not $d.ExpirationTime -or $d.ExpirationTime -ge $now) { continue }
+        $deploymentId = ''
+        if ($d.PSObject.Properties['AssignmentUniqueID']) { $deploymentId = [string]$d.AssignmentUniqueID }
 
         New-HygieneFinding -CheckId 'DPL-01' -Severity Info -Category 'Deployments' `
             -ObjectType 'Deployment' -ObjectId ([string]$d.TargetCollectionID) -ObjectName ("{0} -> {1}" -f $d.ApplicationName, $d.CollectionName) `
             -Evidence ("Deployment expired {0} and no longer offers to clients; it is clutter in every deployment view." -f $d.ExpirationTime) `
             -Recommendation 'Remove the expired deployment.' `
-            -FixScript ("Get-CMApplicationDeployment -Name '{0}' -CollectionName '{1}' -DisableWildcardHandling | Remove-CMApplicationDeployment -Force" -f (ConvertTo-HygQuotedLiteral $d.ApplicationName), (ConvertTo-HygQuotedLiteral $d.CollectionName))
+            -FixData $(if ($deploymentId) { [pscustomobject]@{ DeploymentId = $deploymentId } } else { $null }) `
+            -FixScript $(if ($deploymentId) { "Remove-CMApplicationDeployment -DeploymentId '{0}' -Force" -f (ConvertTo-HygQuotedLiteral $deploymentId) } else { "# Console: remove the deployment of '{0}' to collection '{1}'. The scan has no deployment id for it." -f $d.ApplicationName, $d.CollectionName })
     }
 }
 
@@ -1942,11 +1951,14 @@ function Test-HygAdrChecks {
                 -FixScript ("# Rerun after fixing: Invoke-CMSoftwareUpdateAutoDeploymentRule -Name '{0}'" -f (ConvertTo-HygQuotedLiteral $adr.Name))
         }
         elseif (-not $adr.AutoDeploymentEnabled) {
+            $adrId = ''
+            if ($adr.PSObject.Properties['AutoDeploymentID']) { $adrId = [string]$adr.AutoDeploymentID }
             New-HygieneFinding -CheckId 'UPD-03' -Severity Info -Category 'Updates' `
                 -ObjectType 'ADR' -ObjectId '' -ObjectName $adr.Name `
                 -Evidence 'Automatic deployment rule is disabled.' `
                 -Recommendation 'Delete it if retired, or re-enable it if it should still run.' `
-                -FixScript ("Get-CMAutoDeploymentRule -Name '{0}' -DisableWildcardHandling -Fast | Remove-CMAutoDeploymentRule -Force  # or re-enable in console" -f (ConvertTo-HygQuotedLiteral $adr.Name))
+                -FixData $(if ($adrId) { [pscustomobject]@{ AutoDeploymentID = $adrId } } else { $null }) `
+                -FixScript $(if ($adrId) { "Remove-CMSoftwareUpdateAutoDeploymentRule -Id '{0}' -Force  # or re-enable in console" -f (ConvertTo-HygQuotedLiteral $adrId) } else { "# Console: delete or re-enable the rule '{0}'. The scan has no rule id for it." -f $adr.Name })
         }
         elseif ($adr.LastRunTime -and $adr.LastRunTime -lt $staleCutoff) {
             New-HygieneFinding -CheckId 'UPD-03' -Severity Warning -Category 'Updates' `
@@ -3314,12 +3326,15 @@ function Test-HygMaintenanceWindowExpired {
         if (-not $w -or $w.RecurrenceType -ne 1 -or -not $w.StartTime) { continue }
         $end = ([datetime]$w.StartTime).AddMinutes([int]$w.Duration)
         if ($end.AddDays(1) -ge $now) { continue }
+        $windowId = ''
+        if ($w.PSObject.Properties['ServiceWindowID']) { $windowId = [string]$w.ServiceWindowID }
         $colName = $(if ($names.ContainsKey([string]$w.CollectionID)) { $names[[string]$w.CollectionID] } else { [string]$w.CollectionID })
         New-HygieneFinding -CheckId 'COL-10' -Severity Info -Category 'Collections' `
             -ObjectType 'MaintenanceWindow' -ObjectId ("{0}|{1}" -f $w.CollectionID, $w.Name) -ObjectName ("{0} on {1}" -f $w.Name, $colName) `
             -Evidence ("The one-time maintenance window ended {0:yyyy-MM-dd HH:mm} and never recurs. A collection with any maintenance window, including an expired one, blocks required deployments outside a window." -f $end) `
             -Recommendation 'Delete the expired window. If the collection needs no window at all, delete every window on it.' `
-            -FixScript ("Remove-CMMaintenanceWindow -CollectionId '{0}' -MaintenanceWindowName '{1}' -DisableWildcardHandling -Force" -f (ConvertTo-HygQuotedLiteral $w.CollectionID), (ConvertTo-HygQuotedLiteral $w.Name))
+            -FixData $(if ($windowId) { [pscustomobject]@{ CollectionID = [string]$w.CollectionID; Name = [string]$w.Name; ServiceWindowID = $windowId } } else { $null }) `
+            -FixScript $(if ($windowId) { "Remove-CMMaintenanceWindow -CollectionId '{0}' -MaintenanceWindowName '{1}' -DisableWildcardHandling -Force" -f (ConvertTo-HygQuotedLiteral $w.CollectionID), (ConvertTo-HygQuotedLiteral $w.Name) } else { "# Console: delete the maintenance window '{0}' of collection '{1}'. The scan has no window id for it." -f $w.Name, $w.CollectionID })
     }
 }
 
@@ -3614,6 +3629,248 @@ function Test-HygieneFixExecutable {
     return $false
 }
 
+# The longest age, in hours, of a scan that Run Fix accepts. A fix changes the site from the list that a scan made. A person
+# can change the site after the scan, so an old list can name an object that is in use now. The pref FixMaxScanAgeHours
+# sets the limit.
+$script:HygieneMaxScanAgeHoursDefault = 24
+$script:HygieneMaxScanAgeHoursCeiling = 720
+
+# The commands of a fix script that delete an object of the site. Each one needs a re-check of the finding before it runs.
+# Remove-CMApplicationRevisionHistory is not in the list: APP-05 has its own re-check, and the other scripts that call it
+# delete only the old revisions of the application that they change.
+$script:HygDeleteCmdletPattern = '(?i)\bRemove-CM(Application|ApplicationDeployment|Package|Collection|BootImage|DriverPackage|TaskSequence|SoftwareUpdateAutoDeploymentRule|AutoDeploymentRule|MaintenanceWindow)\b'
+
+function Get-HygieneMaxScanAgeHour {
+    <#
+    .SYNOPSIS
+        The longest age, in hours, of a scan that Run Fix accepts: the pref FixMaxScanAgeHours, or the default of 24.
+    #>
+    [OutputType([int])]
+    param($Prefs)
+    $value = 0
+    if ($Prefs) {
+        $raw = $null
+        if ($Prefs -is [System.Collections.IDictionary]) { if ($Prefs.Contains('FixMaxScanAgeHours')) { $raw = $Prefs['FixMaxScanAgeHours'] } }
+        elseif ($Prefs.PSObject.Properties['FixMaxScanAgeHours']) { $raw = $Prefs.FixMaxScanAgeHours }
+        if (-not [int]::TryParse([string]$raw, [ref]$value)) { $value = 0 }
+    }
+    if ($value -lt 1 -or $value -gt $script:HygieneMaxScanAgeHoursCeiling) { return $script:HygieneMaxScanAgeHoursDefault }
+    return $value
+}
+
+function Test-HygieneScanFresh {
+    <#
+    .SYNOPSIS
+        Says whether the scan is young enough for Run Fix.
+
+    .DESCRIPTION
+        Takes the scan time and the clock as parameters, so that a test sets both. A missing scan time is not fresh. A scan
+        time that is later than the clock is not fresh: the clock changed, and the age is not known.
+
+    .OUTPUTS
+        [pscustomobject] Fresh, AgeHours, Message.
+    #>
+    [OutputType([pscustomobject])]
+    param(
+        [AllowNull()][Nullable[datetime]]$ScanTime,
+        [Parameter(Mandatory)][datetime]$Now,
+        [int]$MaxAgeHours = $script:HygieneMaxScanAgeHoursDefault
+    )
+    if ($null -eq $ScanTime) {
+        return [pscustomobject]@{ Fresh = $false; AgeHours = $null; Message = 'Run Fix needs a scan from this session. Scan again, then run the fix.' }
+    }
+    $age = ($Now - [datetime]$ScanTime).TotalHours
+    if ($age -lt 0) {
+        return [pscustomobject]@{ Fresh = $false; AgeHours = $age; Message = 'The scan time is later than the clock. Scan again, then run the fix.' }
+    }
+    if ($age -gt $MaxAgeHours) {
+        return [pscustomobject]@{ Fresh = $false; AgeHours = $age; Message = ('The last scan is {0:N0} hours old. Run Fix accepts a scan that is {1} hours old or less. Scan again, then run the fix.' -f $age, $MaxAgeHours) }
+    }
+    return [pscustomobject]@{ Fresh = $true; AgeHours = $age; Message = '' }
+}
+
+function ConvertTo-HygWqlLiteral {
+    # Escapes text for the inside of a single-quoted WQL string.
+    [OutputType([string])]
+    param([AllowEmptyString()][string]$Text)
+    return (($Text -replace '\\', '\\') -replace "'", "\'")
+}
+
+function Get-HygRecheckRow {
+    # One read-only WQL query of a re-check. A failure stops the re-check, and the fix does not run.
+    param([Parameter(Mandatory)][string]$Query)
+    return @(Invoke-CMWmiQuery -Query $Query -Option Fast -ErrorAction Stop)
+}
+
+function Get-HygFindingProperty {
+    # A property of a finding or of its FixData, or $null. A hand-made finding can lack the property.
+    param($Object, [Parameter(Mandatory)][string]$Name)
+    if ($null -eq $Object) { return $null }
+    $p = $Object.PSObject.Properties[$Name]
+    if ($p) { return $p.Value }
+    return $null
+}
+
+function Test-HygieneFindingStillTrue {
+    <#
+    .SYNOPSIS
+        Checks again, with read-only queries, that the finding of a delete fix is still true.
+
+    .DESCRIPTION
+        A scan can be hours old. Run Fix calls this function immediately before a statement that deletes. The check follows
+        the rule of the scan for the finding: an application has no deployment, no dependency, no supersedence and no task
+        sequence; a package has no program, no deployment and no task sequence reference; a collection has no member, no
+        deployment and no reference; and so on. The check looks up the object by its unique id.
+
+        A fix that deletes nothing is true. A fix that deletes, for a finding type with no re-check, is not true: the fix
+        does not run. A query that fails is not true, with the reason.
+
+        With -BeforeDelete, the check runs after earlier statements of the same fix. The statements of APP-08 remove the
+        supersedence rule first, so the application is no longer superseded then; the other conditions must still hold.
+
+    .OUTPUTS
+        [pscustomobject] IsTrue, Reason.
+    #>
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]$Finding,
+        [switch]$BeforeDelete
+    )
+
+    $result = {
+        param([bool]$IsTrue, [string]$Reason)
+        [pscustomobject]@{ IsTrue = $IsTrue; Reason = $Reason }
+    }
+    $fixScript = [string](Get-HygFindingProperty -Object $Finding -Name 'FixScript')
+    $check = [string](Get-HygFindingProperty -Object $Finding -Name 'CheckId')
+    $objectId = [string](Get-HygFindingProperty -Object $Finding -Name 'ObjectId')
+    $objectType = [string](Get-HygFindingProperty -Object $Finding -Name 'ObjectType')
+    $fixData = Get-HygFindingProperty -Object $Finding -Name 'FixData'
+
+    if ($fixScript -notmatch $script:HygDeleteCmdletPattern) { return (& $result $true 'The fix deletes nothing.') }
+
+    try {
+        switch -Regex ($check) {
+            '^(APP-01|APP-02|APP-03|APP-08)$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no application model name.') }
+                $rows = @(Get-HygRecheckRow -Query ("SELECT CI_ID, ModelName, IsDeployed, IsExpired, IsSuperseded, IsSuperseding, NumberOfDependentTS FROM SMS_ApplicationLatest WHERE ModelName = '{0}'" -f (ConvertTo-HygWqlLiteral $objectId)))
+                if ($rows.Count -ne 1) { return (& $result $false ('The application does not exist, or the site returned {0} rows for its model name.' -f $rows.Count)) }
+                $app = $rows[0]
+                if ($check -eq 'APP-02') {
+                    if (-not ([bool]$app.IsExpired -and [bool]$app.IsDeployed)) { return (& $result $false 'The application is no longer retired with a deployment.') }
+                    return (& $result $true 'The application is retired and has a deployment.')
+                }
+                if ($check -eq 'APP-03') {
+                    if (-not ([bool]$app.IsSuperseded -and [bool]$app.IsDeployed -and -not [bool]$app.IsExpired)) { return (& $result $false 'The application is no longer superseded with a deployment.') }
+                    return (& $result $true 'The application is superseded and has a deployment.')
+                }
+                # APP-01 and APP-08: the application must have no use. The scan reads the same properties.
+                if ([bool]$app.IsDeployed) { return (& $result $false 'The application has a deployment now.') }
+                if ([int]$app.NumberOfDependentTS -gt 0) { return (& $result $false 'A task sequence names the application now.') }
+                $depends = @(Get-HygRecheckRow -Query ('SELECT ToApplicationCIID FROM SMS_AppDependenceRelation WHERE ToApplicationCIID = {0}' -f [int]$app.CI_ID))
+                if ($depends.Count -gt 0) { return (& $result $false 'Another application depends on this application now.') }
+                if ($check -eq 'APP-01') {
+                    if ([bool]$app.IsSuperseded -or [bool]$app.IsSuperseding) { return (& $result $false 'The application is part of a supersedence relationship now.') }
+                }
+                elseif (-not $BeforeDelete -and -not [bool]$app.IsSuperseded) { return (& $result $false 'The application is no longer superseded.') }
+                return (& $result $true 'The application has no use.')
+            }
+            '^APP-05$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no application model name.') }
+                $old = @(Get-HygRecheckRow -Query ("SELECT CIVersion FROM SMS_Application WHERE ModelName = '{0}' AND IsLatest = 0" -f (ConvertTo-HygWqlLiteral $objectId)))
+                if ($old.Count -eq 0) { return (& $result $false 'The application has no old revision now.') }
+                return (& $result $true 'The application holds old revisions.')
+            }
+            '^(PKG-01|PKG-02)$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no package id.') }
+                $id = ConvertTo-HygWqlLiteral $objectId
+                $pkg = @(Get-HygRecheckRow -Query ("SELECT PackageID, SourceDate FROM SMS_Package WHERE PackageID = '{0}'" -f $id))
+                if ($pkg.Count -ne 1) { return (& $result $false 'The package does not exist now.') }
+                $programs = @(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_Program WHERE PackageID = '{0}'" -f $id))
+                if ($check -eq 'PKG-01' -and $programs.Count -gt 0) { return (& $result $false 'The package has a program now.') }
+                if ($check -eq 'PKG-02' -and $programs.Count -eq 0) { return (& $result $false 'The package has no program now. PKG-01 covers it.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_DeploymentSummary WHERE PackageID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'The package has a deployment now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_TaskSequencePackageReference_All WHERE ObjectID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'A task sequence names the package now.') }
+                if ($check -eq 'PKG-02') {
+                    if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_Program WHERE DependentProgram LIKE '{0};;%'" -f $id)).Count -gt 0) { return (& $result $false 'A program of another package runs a program of this package first now.') }
+                    $sd = $pkg[0].PSObject.Properties['SourceDate']
+                    if (-not $sd -or $sd.Value -isnot [datetime]) { return (& $result $false 'The package has no change date, so the grace window cannot be checked.') }
+                    $cutoff = (Get-Date).AddDays(-[int](Get-HygieneDefaultThresholds).PackageUnusedMinAgeDays)
+                    if ([datetime]$sd.Value -gt $cutoff) { return (& $result $false 'The content of the package changed inside the grace window.') }
+                }
+                return (& $result $true 'The package has no use.')
+            }
+            '^TSQ-07$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no task sequence id.') }
+                $id = ConvertTo-HygWqlLiteral $objectId
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_TaskSequencePackage WHERE PackageID = '{0}'" -f $id)).Count -ne 1) { return (& $result $false 'The task sequence does not exist now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_DeploymentSummary WHERE PackageID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'The task sequence has a deployment now.') }
+                $runBy = @(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_TaskSequencePackageReference_All WHERE ObjectID = '{0}'" -f $id) | Where-Object { [string]$_.PackageID -ne $objectId })
+                if ($runBy.Count -gt 0) { return (& $result $false 'Another task sequence runs this task sequence now.') }
+                return (& $result $true 'The task sequence has no use.')
+            }
+            '^TSQ-02$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no package id.') }
+                $id = ConvertTo-HygWqlLiteral $objectId
+                $class = $(if ($objectType -eq 'BootImage') { 'SMS_BootImagePackage' } elseif ($objectType -eq 'DriverPackage') { 'SMS_DriverPackage' } else { '' })
+                if (-not $class) { return (& $result $false ('The object type {0} has no re-check.' -f $objectType)) }
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM {0} WHERE PackageID = '{1}'" -f $class, $id)).Count -ne 1) { return (& $result $false 'The package does not exist now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_TaskSequencePackageReference_All WHERE ObjectID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'A task sequence names the package now.') }
+                if ($objectType -eq 'BootImage' -and @(Get-HygRecheckRow -Query ("SELECT PackageID FROM SMS_TaskSequencePackage WHERE BootImageID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'A task sequence uses the boot image now.') }
+                return (& $result $true 'No task sequence uses the package.')
+            }
+            '^COL-01$' {
+                if (-not $objectId) { return (& $result $false 'The finding has no collection id.') }
+                $id = ConvertTo-HygWqlLiteral $objectId
+                $col = @(Get-HygRecheckRow -Query ("SELECT CollectionID, MemberCount FROM SMS_Collection WHERE CollectionID = '{0}'" -f $id))
+                if ($col.Count -ne 1) { return (& $result $false 'The collection does not exist now.') }
+                if ([int]$col[0].MemberCount -ne 0) { return (& $result $false 'The collection has members now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT CollectionID FROM SMS_DeploymentSummary WHERE CollectionID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'The collection has a deployment now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT DependentCollectionID FROM SMS_CollectionDependencies WHERE SourceCollectionID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'Another collection includes, excludes or is limited by this collection now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT CollectionID FROM SMS_Collection WHERE LimitToCollectionID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'Another collection is limited to this collection now.') }
+                if (@(Get-HygRecheckRow -Query ("SELECT CollectionID FROM SMS_CollectionSettings WHERE CollectionID = '{0}'" -f $id)).Count -gt 0) { return (& $result $false 'The collection has settings or variables now.') }
+                return (& $result $true 'The collection is empty and unused.')
+            }
+            '^DPL-01$' {
+                $deploymentId = [string](Get-HygFindingProperty -Object $fixData -Name 'DeploymentId')
+                if (-not $deploymentId) { return (& $result $false 'The finding has no deployment id.') }
+                $rows = @(Get-HygRecheckRow -Query ("SELECT AssignmentUniqueID, ExpirationTime FROM SMS_ApplicationAssignment WHERE AssignmentUniqueID = '{0}'" -f (ConvertTo-HygWqlLiteral $deploymentId)))
+                if ($rows.Count -ne 1) { return (& $result $false 'The deployment does not exist now.') }
+                $exp = $rows[0].PSObject.Properties['ExpirationTime']
+                if (-not $exp -or $exp.Value -isnot [datetime] -or [datetime]$exp.Value -ge (Get-Date)) { return (& $result $false 'The deployment has not expired now.') }
+                return (& $result $true 'The deployment has expired.')
+            }
+            '^UPD-03$' {
+                $adrId = [string](Get-HygFindingProperty -Object $fixData -Name 'AutoDeploymentID')
+                if (-not $adrId -or $adrId -notmatch '^\d+$') { return (& $result $false 'The finding has no automatic deployment rule id.') }
+                $rows = @(Get-HygRecheckRow -Query ('SELECT AutoDeploymentID, AutoDeploymentEnabled FROM SMS_AutoDeployment WHERE AutoDeploymentID = {0}' -f [int]$adrId))
+                if ($rows.Count -ne 1) { return (& $result $false 'The automatic deployment rule does not exist now.') }
+                if ([bool]$rows[0].AutoDeploymentEnabled) { return (& $result $false 'The automatic deployment rule is enabled now.') }
+                return (& $result $true 'The automatic deployment rule is disabled.')
+            }
+            '^COL-10$' {
+                $windowId = [string](Get-HygFindingProperty -Object $fixData -Name 'ServiceWindowID')
+                $collectionId = [string](Get-HygFindingProperty -Object $fixData -Name 'CollectionID')
+                $windowName = [string](Get-HygFindingProperty -Object $fixData -Name 'Name')
+                if (-not $windowId -or -not $collectionId -or -not $windowName) { return (& $result $false 'The finding has no collection id, window name or window id.') }
+                # Remove-CMMaintenanceWindow takes a name, not an id. The delete is safe only when exactly one window of the
+                # collection has this name and that window has the saved id.
+                $named = @(Get-CMMaintenanceWindow -CollectionId $collectionId -ErrorAction Stop | Where-Object { [string]$_.Name -ceq $windowName })
+                if ($named.Count -ne 1) { return (& $result $false ('The collection has {0} maintenance windows with this name now. The delete needs exactly one.' -f $named.Count)) }
+                if ([string]$named[0].ServiceWindowID -cne $windowId) { return (& $result $false 'The maintenance window with this name is not the window of the scan.') }
+                if ([int]$named[0].RecurrenceType -ne 1) { return (& $result $false 'The maintenance window recurs now.') }
+                $end = ([datetime]$named[0].StartTime).AddMinutes([int]$named[0].Duration)
+                if ($end.AddDays(1) -ge (Get-Date)) { return (& $result $false 'The maintenance window has not ended now.') }
+                return (& $result $true 'The one-time maintenance window has ended.')
+            }
+            default { return (& $result $false ('No re-check exists for {0}. The fix does not run.' -f $check)) }
+        }
+    }
+    catch {
+        return (& $result $false ('The re-check could not run: {0}' -f $_.Exception.Message))
+    }
+}
+
 function Invoke-HygieneFix {
     <#
     .SYNOPSIS
@@ -3634,17 +3891,21 @@ function Invoke-HygieneFix {
         [pscustomobject] Success, Output, ErrorMessage.
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory)][pscustomobject]$Finding)
+    param(
+        [Parameter(Mandatory)][pscustomobject]$Finding,
+        # The stop flag of the batch. When State['Stop'] is true, the fix ends before the next statement.
+        [hashtable]$State
+    )
 
     $fixScript = [string]$Finding.FixScript
     if (-not (Test-HygieneFixExecutable -FixScript $fixScript)) {
-        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'This finding has a display-only fix script; nothing to execute.' }
+        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'This finding has a display-only fix script; nothing to execute.'; Skipped = $false; Interrupted = $false }
     }
     if ((Get-Location).Provider.Name -ne 'CMSite') {
-        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Fix execution requires the ConfigMgr site drive as the current location.' }
+        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Fix execution requires the ConfigMgr site drive as the current location.'; Skipped = $false; Interrupted = $false }
     }
     if (-not $PSCmdlet.ShouldProcess(("[{0}] {1}" -f $Finding.CheckId, $Finding.ObjectName), $fixScript)) {
-        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Not run: the fix was skipped by -WhatIf or declined at the confirmation.' }
+        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Not run: the fix was skipped by -WhatIf or declined at the confirmation.'; Skipped = $false; Interrupted = $false }
     }
 
     Write-Log ("Fix executing [{0}] {1}: {2}" -f $Finding.CheckId, $Finding.ObjectName, $fixScript)
@@ -3661,20 +3922,81 @@ function Invoke-HygieneFix {
         $ast = [System.Management.Automation.Language.Parser]::ParseInput($fixScript, [ref]$null, [ref]$parseErrors)
         if (@($parseErrors).Count -gt 0) { throw ('The fix script does not parse: {0}' -f @($parseErrors)[0].Message) }
         $output = @()
-        foreach ($statement in @($ast.EndBlock.Statements)) {
+        $statements = @($ast.EndBlock.Statements)
+        $index = 0
+        foreach ($statement in $statements) {
+            $index++
+            # The stop flag is read before each statement. A statement that runs is never cut in the middle.
+            if ($State -and $State['Stop']) {
+                $message = 'Stopped by the user before statement {0} of {1}; {2} statement(s) ran.' -f $index, $statements.Count, ($index - 1)
+                Write-Log ("Fix INTERRUPTED [{0}] {1}: {2}" -f $Finding.CheckId, $Finding.ObjectName, $message) -Level WARN
+                return [pscustomobject]@{ Success = $false; Output = (@($output) | Out-String).Trim(); ErrorMessage = $message; Skipped = $false; Interrupted = $true }
+            }
+            # The finding must still be true immediately before the first statement and before each statement that deletes.
+            # The check reads the site only. When it fails or cannot run, nothing is deleted.
+            $deletes = $statement.Extent.Text -match $script:HygDeleteCmdletPattern
+            if ($index -eq 1 -or $deletes) {
+                $still = Test-HygieneFindingStillTrue -Finding $Finding -BeforeDelete:($index -gt 1)
+                if (-not $still.IsTrue) {
+                    $message = 'Skipped: {0} Nothing was deleted by this statement.' -f $still.Reason
+                    Write-Log ("Fix SKIPPED [{0}] {1}: {2}" -f $Finding.CheckId, $Finding.ObjectName, $still.Reason) -Level WARN
+                    return [pscustomobject]@{ Success = $false; Output = (@($output) | Out-String).Trim(); ErrorMessage = $message; Skipped = $true; Interrupted = $false }
+                }
+            }
             $fixErrors = $null
             $output += @(Invoke-Command -ScriptBlock ([scriptblock]::Create($statement.Extent.Text)) -ErrorVariable fixErrors)
             if (@($fixErrors).Count -gt 0) { throw @($fixErrors)[0] }
         }
         $text = (@($output) | Out-String).Trim()
         Write-Log ("Fix succeeded [{0}] {1}" -f $Finding.CheckId, $Finding.ObjectName)
-        return [pscustomobject]@{ Success = $true; Output = $text; ErrorMessage = '' }
+        return [pscustomobject]@{ Success = $true; Output = $text; ErrorMessage = ''; Skipped = $false; Interrupted = $false }
     }
     catch {
         Write-Log ("Fix FAILED [{0}] {1}: {2}" -f $Finding.CheckId, $Finding.ObjectName, $_.Exception.Message) -Level ERROR -Quiet
         Write-HygFailureDetail -ErrorRecord $_ -Context ("Fix [{0}] {1}: {2}" -f $Finding.CheckId, $Finding.ObjectName, $fixScript)
-        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = $_.Exception.Message }
+        return [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = $_.Exception.Message; Skipped = $false; Interrupted = $false }
     }
+}
+
+function Invoke-HygieneFixBatch {
+    <#
+    .SYNOPSIS
+        Runs the fixes of several findings one after the other, and ends cleanly at the stop flag.
+
+    .DESCRIPTION
+        State is the shared state of the batch. When State['Stop'] is true, the batch checks it before each fix and
+        Invoke-HygieneFix checks it before each statement. The batch then ends: the fix in work stops before its next
+        statement, no later fix starts, and the log names the fix that was interrupted and the fixes that did not run.
+        Every finding gets a result, keyed by SuppressKey.
+
+    .OUTPUTS
+        [hashtable] SuppressKey to the result of Invoke-HygieneFix.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param(
+        [Parameter(Mandatory)][object[]]$Finding,
+        [Parameter(Mandatory)][hashtable]$State
+    )
+    $results = @{}
+    $stopped = $false
+    foreach ($f in @($Finding)) {
+        $key = [string]$f.SuppressKey
+        if ($stopped -or $State['Stop']) {
+            if (-not $stopped) { Write-Log ('Fix batch stopped by the user. The fixes from [{0}] {1} on did not run.' -f $f.CheckId, $f.ObjectName) -Level WARN }
+            $stopped = $true
+            $results[$key] = [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Not run: the batch was stopped by the user.'; Skipped = $false; Interrupted = $false }
+            continue
+        }
+        if ($PSCmdlet.ShouldProcess(('[{0}] {1}' -f $f.CheckId, $f.ObjectName), 'Run fix')) {
+            $results[$key] = Invoke-HygieneFix -Finding $f -State $State -Confirm:$false
+        }
+        else {
+            $results[$key] = [pscustomobject]@{ Success = $false; Output = ''; ErrorMessage = 'Not run: the fix was skipped by -WhatIf.'; Skipped = $false; Interrupted = $false }
+        }
+        if ($results[$key].Interrupted) { $stopped = $true }
+    }
+    if ($stopped) { $State['Stopped'] = $true }
+    return $results
 }
 
 function Format-HygErrorText {
@@ -4916,7 +5238,12 @@ function Get-HygienePreferenceDefault {
         SiteCode                  = ''
         SMSProvider               = ''
         SQLServer                 = ''
-        SqlTrustServerCertificate = $true
+        # Off by default. The connection validates the certificate of the SQL Server. A lab with a self-signed certificate turns
+        # it on in Options. SqlTrustCertificateChosen is true only when a person chose that in Options (see Read-HygienePreference).
+        SqlTrustServerCertificate = $false
+        SqlTrustCertificateChosen = $false
+        # The longest age, in hours, of a scan that Run Fix accepts.
+        FixMaxScanAgeHours        = $script:HygieneMaxScanAgeHoursDefault
         # The site database account when it is not the signed-in account. The passwords stay in the prefs file beside
         # the script, DPAPI-protected for the Windows user, by site.
         SiteDatabaseAccount       = ''
@@ -5139,6 +5466,9 @@ function Read-HygienePreference {
     param([Parameter(Mandatory)][string]$Path, $Site)
     if (-not $Site) { $Site = [pscustomobject]@{ Active = $false } }
     $prefs = Read-SuiteToolPrefs -Path $Path -Defaults (Get-HygienePreferenceDefault) -Site $Site -SiteKeys (Get-HygieneSiteKey)
+    # The old default of SqlTrustServerCertificate was true, and every saved prefs file holds that value, chosen or not. Trust stays
+    # on only when Options saved the choice (SqlTrustCertificateChosen). A saved true with no choice is read as false.
+    if (-not [bool]$prefs['SqlTrustCertificateChosen']) { $prefs['SqlTrustServerCertificate'] = $false }
     # A file that cannot be read gives the defaults above. For the account that must not mean the signed-in account.
     $database = Get-HygieneSiteDatabaseSetting -Path $Path -Site $Site
     $prefs.SiteDatabaseAccount = $(if ($database.Problem) { Get-SiteDatabaseUnreadableKind } else { $database.Account })

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- Add a Cancel button for Run Fix. It stops the batch after the current step.
+- Add the setting FixMaxScanAgeHours. Run Fix refuses a scan that is older than 24 hours.
+
+### Changed
+
+- Check each finding again before Run Fix deletes. A finding that is no longer true is skipped.
+- Delete applications, deployments and automatic deployment rules by id, not by name.
+- Validate the SQL Server certificate by default. Options has a setting for a lab certificate.
+- Show an error that names the certificate problem when the SQL Server certificate fails.
+
 ## [2026.12.19.0055] - 2026-12-19
 
 ## Three new checks cover SUP services and Distribution Points

@@ -2163,7 +2163,7 @@ Describe 'Distribution point, compliance, driver, security, and maintenance wind
     It 'COL-10 flags an ended one-time window and ignores recurring and future windows' {
         $data = Add-HygDataset (New-HygData -Collections @(New-HygCollection -CollectionID 'MCM000W1' -Name 'Servers')) @{
             MaintenanceWindows = @(
-                [pscustomobject]@{ CollectionID = 'MCM000W1'; Name = 'Migration night'; RecurrenceType = 1; StartTime = (Get-Date).AddDays(-40); Duration = 240; IsEnabled = $true },
+                [pscustomobject]@{ CollectionID = 'MCM000W1'; Name = 'Migration night'; ServiceWindowID = 'SW-1'; RecurrenceType = 1; StartTime = (Get-Date).AddDays(-40); Duration = 240; IsEnabled = $true },
                 [pscustomobject]@{ CollectionID = 'MCM000W1'; Name = 'Weekly'; RecurrenceType = 3; StartTime = (Get-Date).AddDays(-400); Duration = 240; IsEnabled = $true },
                 [pscustomobject]@{ CollectionID = 'MCM000W1'; Name = 'Next month'; RecurrenceType = 1; StartTime = (Get-Date).AddDays(20); Duration = 240; IsEnabled = $true })
         }
@@ -2171,6 +2171,15 @@ Describe 'Distribution point, compliance, driver, security, and maintenance wind
         $f.Count | Should -Be 1
         $f[0].ObjectName | Should -Be 'Migration night on Servers'
         Test-HygieneFixExecutable -FixScript $f[0].FixScript | Should -BeTrue
+        $f[0].FixData.ServiceWindowID | Should -Be 'SW-1'
+    }
+
+    It 'COL-10 gives guidance, not a name-based delete, when the scan has no window id' {
+        $data = Add-HygDataset (New-HygData -Collections @(New-HygCollection -CollectionID 'MCM000W1' -Name 'Servers')) @{
+            MaintenanceWindows = @([pscustomobject]@{ CollectionID = 'MCM000W1'; Name = 'Migration night'; RecurrenceType = 1; StartTime = (Get-Date).AddDays(-40); Duration = 240; IsEnabled = $true })
+        }
+        $f = @(Test-HygMaintenanceWindowExpired -Data $data)
+        Test-HygieneFixExecutable -FixScript $f[0].FixScript | Should -BeFalse
     }
 
     It 'maps the new scopes to their own datasets only' {

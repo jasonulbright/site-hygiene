@@ -892,7 +892,7 @@
                                 MinWidth="120"
                                 HorizontalAlignment="Center"
                                 Margin="0,16,0,0"
-                                ToolTip="Stop the running scan or refresh."/>
+                                ToolTip="Stop the running scan or refresh. Run Fix stops after the current step."/>
                     </StackPanel>
                 </Border>
             </Grid>

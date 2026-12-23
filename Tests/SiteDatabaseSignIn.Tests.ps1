@@ -419,7 +419,7 @@ Describe 'OK of the Options dialog' {
         # No message box in a test: a stand-in records the text.
         $script:OkClick = [scriptblock]::Create($body.Replace('[System.Windows.MessageBox]::Show(', '$script:Box.Show('))
         function script:Write-Log { param($Message, $Level, [switch]$Quiet) }
-        function script:Add-LogLine { param($Text) $script:Lines += $Text }
+        function script:Add-LogLine { param($Text, $Level) $script:Lines += $Text }
         function script:Sync-FooterSite { }
         function script:Reset-BgConnection { $script:Resets++ }
         function script:Stop-AutoRefresh { }

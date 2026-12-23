@@ -88,6 +88,10 @@
         # Fix execution
         'Test-HygieneFixExecutable'
         'Invoke-HygieneFix'
+        'Invoke-HygieneFixBatch'
+        'Test-HygieneFindingStillTrue'
+        'Test-HygieneScanFresh'
+        'Get-HygieneMaxScanAgeHour'
 
         # Supersedence repair (SUP-01)
         'Find-HygBrokenSupersedenceRule'
