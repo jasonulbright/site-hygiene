@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.24.0056] - 2026-12-24
+
+## 14 security and hardening fixes in Run Fix, SQL Server connections and exports
+
 ### Added
 
 - Add a Cancel button for Run Fix. It stops the batch after the current step.
