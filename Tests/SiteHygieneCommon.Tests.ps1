@@ -818,6 +818,24 @@ Describe 'Export-HygieneCsv / Export-HygieneHtml / New-HygieneSummaryText' {
         $rows[0].FixScript | Should -Match 'Remove-CMApplicationDeployment'
     }
 
+    It 'puts a quote before a cell that starts like a formula, keeps number text, writes a byte order mark and replaces a file' {
+        $p = Join-Path $TestDrive 'formula.csv'
+        Set-Content -LiteralPath $p -Value 'old content' -Encoding ASCII
+        $findings = @(
+            New-HygieneFinding -CheckId 'APP-02' -Severity Error -Category 'Applications' -ObjectType 'Application' -ObjectId '-5' -ObjectName '=cmd' -Evidence '@SUM(A1)' -Recommendation '+1+1' -FixScript 'Plain'
+        )
+        Export-HygieneCsv -Findings $findings -OutputPath $p
+        $bytes = [System.IO.File]::ReadAllBytes($p)
+        ('{0:X2}{1:X2}{2:X2}' -f $bytes[0], $bytes[1], $bytes[2]) | Should -Be 'EFBBBF'
+        (Get-Content -LiteralPath $p -Raw) | Should -Not -Match 'old content'
+        $row = @(Import-Csv -LiteralPath $p)[0]
+        $row.ObjectId | Should -Be '-5'
+        $row.ObjectName | Should -Be "'=cmd"
+        $row.Evidence | Should -Be "'@SUM(A1)"
+        $row.Recommendation | Should -Be "'+1+1"
+        $row.FixScript | Should -Be 'Plain'
+    }
+
     It 'writes HTML with severity class and HTML-encoded object names' {
         $p = Join-Path $TestDrive 'f.html'
         Export-HygieneHtml -Findings $script:sampleFindings -OutputPath $p -ReportTitle 'Hygiene Test'

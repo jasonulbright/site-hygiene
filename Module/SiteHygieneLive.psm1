@@ -1080,11 +1080,6 @@ function Add-MetricsHistoryEntry {
     )
 
     try {
-        $parentDir = Split-Path -Path $HistoryPath -Parent
-        if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
-            New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
-        }
-
         $row = [PSCustomObject]@{
             Timestamp          = (Get-Date).ToString('o')
             DeploymentTotal    = if ($DeploymentCounts) { [int]$DeploymentCounts.TotalDeployments }  else { '' }
@@ -1104,25 +1099,31 @@ function Add-MetricsHistoryEntry {
             SiteCritical       = if ($SiteCounts)       { [int]$SiteCounts.CriticalCount }           else { '' }
         }
 
-        $writeHeader = -not (Test-Path -LiteralPath $HistoryPath) -or (Get-Item -LiteralPath $HistoryPath).Length -eq 0
-        $csvLines = @($row | ConvertTo-Csv -NoTypeInformation)
-        if ($writeHeader) {
-            Set-Content -LiteralPath $HistoryPath -Value $csvLines -Encoding UTF8
-        } else {
-            Add-Content -LiteralPath $HistoryPath -Value $csvLines[1] -Encoding UTF8
+        # The file is read whole, the new row is added, rows older than 180 days are dropped, and the file is
+        # written again in one swap. A write that fails keeps the old file.
+        # Two windows add a row without losing each other's row: the read and the swap run under the lock of the file.
+        $lock = Enter-SuiteFileLock -Path $HistoryPath
+        if (-not $lock) { throw 'The metrics history file is in use by another window.' }
+        try {
+            $existing = $null
+            if (Test-Path -LiteralPath $HistoryPath) {
+                # A file that does not read as CSV keeps its text: the new row goes to the end of it.
+                try { $existing = @(Import-Csv -LiteralPath $HistoryPath -ErrorAction Stop) }
+                catch {
+                    Write-Log "The metrics history file does not read as CSV, so the row is appended: $_" -Level WARN -Quiet
+                    $line = @($row | ConvertTo-Csv -NoTypeInformation)[1]
+                    Add-Content -LiteralPath $HistoryPath -Value $line -Encoding UTF8
+                    return
+                }
+            }
+            $cutoff = (Get-Date).AddDays(-180)
+            $kept = @(@($existing) + $row | Where-Object {
+                $ts = $_.Timestamp -as [datetime]
+                $ts -and $ts -ge $cutoff
+            })
+            Export-SuiteCsv -InputObject $kept -Path $HistoryPath
         }
-
-        # Prune rows older than 180 days (header preserved). Cheap at this
-        # cadence: worst case ~17k rows at a 15-minute refresh interval.
-        $cutoff = (Get-Date).AddDays(-180)
-        $all = @(Import-Csv -LiteralPath $HistoryPath)
-        $kept = @($all | Where-Object {
-            $ts = $_.Timestamp -as [datetime]
-            $ts -and $ts -ge $cutoff
-        })
-        if ($kept.Count -lt $all.Count) {
-            $kept | Export-Csv -LiteralPath $HistoryPath -NoTypeInformation -Encoding UTF8
-        }
+        finally { Exit-SuiteFileLock -Lock $lock }
 
         Write-Log "Metrics history: snapshot appended ($($kept.Count) rows retained)" -Quiet
     }
@@ -1197,11 +1198,6 @@ function Export-HygieneTableCsv {
         [Parameter(Mandatory)][string]$OutputPath
     )
 
-    $parentDir = Split-Path -Path $OutputPath -Parent
-    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
-        New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
-    }
-
     $rows = @()
     foreach ($row in $DataTable.Rows) {
         $obj = [ordered]@{}
@@ -1212,10 +1208,13 @@ function Export-HygieneTableCsv {
     }
 
     if ($rows.Count -eq 0) {
-        # Export-Csv writes nothing for no rows; the file keeps the column names.
-        Set-Content -LiteralPath $OutputPath -Value (($DataTable.Columns | ForEach-Object { '"{0}"' -f ($_.ColumnName -replace '"', '""') }) -join ',') -Encoding UTF8
+        # Export-SuiteCsv writes an empty file for no rows; the file keeps the column names.
+        $header = (($DataTable.Columns | ForEach-Object { '"{0}"' -f ($_.ColumnName -replace '"', '""') }) -join ',') + "`r`n"
+        $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($fullPath))
+        [System.IO.File]::WriteAllText($fullPath, $header, (New-Object System.Text.UTF8Encoding($true)))
     }
-    else { $rows | Export-Csv -LiteralPath $OutputPath -NoTypeInformation -Encoding UTF8 }
+    else { Export-SuiteCsv -InputObject $rows -Path $OutputPath }
     Write-Log "Exported CSV to $OutputPath"
 }
 

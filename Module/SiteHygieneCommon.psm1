@@ -3510,14 +3510,8 @@ function Export-HygieneCsv {
         [Parameter(Mandatory)][string]$OutputPath
     )
 
-    $parentDir = Split-Path -Path $OutputPath -Parent
-    if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
-        New-Item -ItemType Directory -Path $parentDir -Force | Out-Null
-    }
-
-    $Findings |
-        Select-Object CheckId, Severity, Category, ObjectType, ObjectId, ObjectName, Evidence, Recommendation, FixScript |
-        Export-Csv -LiteralPath $OutputPath -NoTypeInformation -Encoding UTF8
+    $rows = @($Findings | Select-Object CheckId, Severity, Category, ObjectType, ObjectId, ObjectName, Evidence, Recommendation, FixScript)
+    Export-SuiteCsv -InputObject $rows -Path $OutputPath
     Write-Log "Exported CSV to $OutputPath"
 }
 
