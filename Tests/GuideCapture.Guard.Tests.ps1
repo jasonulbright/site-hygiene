@@ -73,9 +73,41 @@ Describe 'The capture tool takes the lab lock' {
 
     It 'touches only its own lock and stops the run when the lock is lost' {
         $script:Code | Should -Match '\.Trim\(\) -ne \$token\) \{ throw ''The capture lock is lost\.'' \}'
-        $script:Code | Should -Match '-match ''The capture lock is lost''\) \{ \$haveLock = \$false \}'
+        $script:Code | Should -Match '-match ''The capture lock is lost''\) \{ \$haveLock = \$false; \$lockLost = \$true \}'
         ([regex]::Matches($script:Code, 'LastWriteTime = Get-Date')).Count | Should -Be 1
         $script:Code | Should -Match '-ArgumentList (\$base, )?\$lockPath, \$lockText'
+    }
+
+    It 'stops only its own processes after a lost lock, and no task when the new holder is this app' {
+        $ast = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$stopOwnRun' }, $true)
+        $stop = $ast.Right.Expression.ScriptBlock.GetScriptBlock()
+        Mock Stop-ScheduledTask { }
+        $own = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
+        $other = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
+        try {
+            $lock = Join-Path $TestDrive 'capture.lock'
+            $ledger = Join-Path $TestDrive 'run.pids'
+            # The ledger holds the process of the new holder. The run knows its own id.
+            Set-Content -LiteralPath $ledger -Value ('{0}|{1}' -f $other.Id, $other.StartTime.Ticks)
+            Set-Content -LiteralPath $lock -Value 'this-app|1|2026-01-01T00:00:00'
+            & $stop @(('{0}|{1}' -f $own.Id, $own.StartTime.Ticks)) $ledger 'GuideShots-this-app' $lock 'this-app'
+            $own.WaitForExit(10000) | Should -BeTrue
+            $other.HasExited | Should -BeFalse
+            Should -Invoke Stop-ScheduledTask -Times 0 -Exactly
+            Set-Content -LiteralPath $lock -Value 'another-app|1|2026-01-01T00:00:00'
+            & $stop @() (Join-Path $TestDrive 'none.pids') 'GuideShots-this-app' $lock 'this-app'
+            Should -Invoke Stop-ScheduledTask -Times 1 -Exactly
+            $other.HasExited | Should -BeFalse
+        }
+        finally { foreach ($p in $own, $other) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } } }
+    }
+
+    It 'collects the process ids in the run and checks the lock before the cleanup and before it deletes the folder' {
+        $script:Code | Should -Match '\[void\]\$ownIds\.Add\('
+        $finally = $script:Try.Finally.Extent.Text
+        $finally | Should -Match 'if \(\$held -ne \$lock(Text|Token)\) \{ \$haveLock = \$false; \$lockLost = \$true \}'
+        $finally | Should -Match 'Invoke-Command \$session \$stopOwnRun'
+        ([regex]::Matches($script:Code, "throw 'The capture lock is lost\.'")).Count | Should -Be 2
     }
 
     It 'never deletes the C:\guide folder' {
