@@ -12,9 +12,10 @@
 
     One capture runs at a time on a lab computer. The command takes the lock file
     C:\guide\capture.lock (text owner|pid|start) before it registers the first scheduled task and
-    waits while another capture holds it. The poll loop refreshes the lock. A lock that nobody
-    refreshed for 30 minutes is stale and is replaced. The command removes the lock at the end
-    only when this capture took it.
+    waits while another capture holds it. The command never renames, removes or changes the lock
+    of another owner, whatever its age. The poll loop refreshes its own lock and stops the run
+    when the lock is lost. Only a capture that holds the lock stops its task and its processes,
+    deletes its folder and removes the lock.
 
     The lab computer needs a Configuration Manager console, a reachable SMS
     Provider and PowerShell remoting for the account in the credential script.
@@ -83,11 +84,10 @@ $haveLock = $false
 $session = New-PSSession -ComputerName $Target -Credential $LabCredential
 try {
     # The lock (D-16): C:\guide\capture.lock, text owner|pid|start. New-Item fails with an IOException when the file exists: busy.
-    # A lock is stale only when its last write is older than 30 minutes AND its owner pid runs neither on the lab computer nor on
-    # this computer. The lock of a live owner is never removed. A lock in a format this tool does not know blocks and is reported.
-    # A removed lock is reported with a warning. The holder refreshes the lock in its poll loop.
+    # The script never renames, removes or changes the lock of another owner, whatever its age. After the wait it stops; a person
+    # removes a lock that was left behind. The holder refreshes its own lock in its poll loop.
     $lockEnd = (Get-Date).AddMinutes($LockWaitMinutes)
-    $unknownReported = $false
+    $heldReported = $false
     while (-not $haveLock) {
         $got = Invoke-Command $session {
             param($path, $text)
@@ -98,23 +98,16 @@ try {
                 if (-not $item) { 'gone' }
                 else {
                     $held = ([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim()
-                    if ($held -notmatch '^[^|\s][^|]*\|\d+\|\d{4}-\d{2}-\d{2}T') { 'unknown: ' + $held }
-                    else { 'held: {0}|{1}|{2}' -f [int]((Get-Date) - $item.LastWriteTime).TotalMinutes, [bool](Get-Process -Id ([int]($held -split '\|')[1]) -ErrorAction SilentlyContinue), $held }
+                    'held: {0}|{1}' -f [int]((Get-Date) - $item.LastWriteTime).TotalMinutes, $held
                 }
             }
         } -ArgumentList $lockPath, $lockText
         if ($got -eq 'taken') { $haveLock = $true; continue }
         if ($got -eq 'gone') { continue }
-        if ($got -like 'unknown:*') {
-            if (-not $unknownReported) { Write-Warning "The lab lock $lockPath has a format this tool does not know and blocks the capture ($got). Waiting; the lock is not removed."; $unknownReported = $true }
-        }
-        elseif ($got -like 'held:*') {
-            $age, $aliveLab, $heldText = $got.Substring(6) -split '\|', 3
-            $ownerPid = [int]($heldText -split '\|')[1]
-            if ([int]$age -gt 30 -and $aliveLab -ne 'True' -and -not (Get-Process -Id $ownerPid -ErrorAction SilentlyContinue)) {
-                $removed = Invoke-Command $session { param($path, $text) if (([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() -eq $text) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; $true } else { $false } } -ArgumentList $lockPath, $heldText
-                if ($removed) { Write-Warning "The stale lab lock $lockPath was removed ($heldText; last write $age minutes ago; owner pid $ownerPid is not running)."; continue }
-            }
+        if ($got -like 'held:*' -and -not $heldReported) {
+            $age, $heldText = $got.Substring(6) -split '\|', 2
+            Write-Warning "The lab lock $lockPath is held by ""$heldText"" (last write $age minutes ago). Waiting; the lock is not changed."
+            $heldReported = $true
         }
         if ((Get-Date) -gt $lockEnd) { throw "Another capture holds $lockPath. The wait of $LockWaitMinutes minutes is over." }
         Start-Sleep -Seconds 15
@@ -141,8 +134,26 @@ try {
             Start-ScheduledTask $task
         } -ArgumentList $app, $base, $LogonUser, $(if ($run.Prefs) { $prefs } else { $null }), $taskName
         $end = (Get-Date).AddMinutes($Minutes)
-        # The poll refreshes the lock, so that a long capture never looks stale.
-        do { Start-Sleep 5; $done = Invoke-Command $session { param($b) (Get-Item -LiteralPath 'C:\guide\capture.lock' -ErrorAction SilentlyContinue).LastWriteTime = Get-Date; Test-Path "$b\ui\out\finished.flag" } -ArgumentList $base } while (-not $done -and (Get-Date) -lt $end)
+        $done = $false
+        do {
+            Start-Sleep 5
+            # The poll also touches the lock, so that a long capture never looks stale. Only its own lock.
+            try {
+            $done = Invoke-Command $session {
+                param($b, $path, $token)
+                # The capture stops when its lock is gone or belongs to another capture.
+                $lock = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                if (-not $lock -or ([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() -ne $token) { throw 'The capture lock is lost.' }
+                $lock.LastWriteTime = Get-Date
+                Test-Path "$b\ui\out\finished.flag"
+            } -ArgumentList $base, $lockPath, $lockText
+            }
+            catch {
+                # A lost lock is not ours: the clean-up must not touch the task, the processes and the folder of another capture.
+                if ($_.Exception.Message -match 'The capture lock is lost') { $haveLock = $false }
+                throw
+            }
+        } while (-not $done -and (Get-Date) -lt $end)
         if (-not $done) { throw "The capture did not finish: $($run.Steps)" }
         $out = Join-Path $tmp ([IO.Path]::GetFileNameWithoutExtension($run.Steps))
         New-Item -ItemType Directory $out | Out-Null
@@ -175,7 +186,10 @@ try {
     Write-Output ('Capture verdict: PASS. Images produced {0}, probe samples {1}, warnings {2}, errors 0.' -f $names.Count, $sampleCount, $warnCount)
 }
 finally {
-    Invoke-Command $session { param($b, $task) Stop-ScheduledTask $task -ErrorAction SilentlyContinue; & ([scriptblock]::Create($using:stopRecorded)) (Join-Path $b 'ui\run.pids'); Unregister-ScheduledTask $task -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item $b -Recurse -Force -ErrorAction SilentlyContinue } -ArgumentList $base, $taskName
+    # Only a capture that holds the lock cleans up: without the lock the task, the folder and the processes belong to another capture.
+    if ($haveLock) {
+        Invoke-Command $session { param($b, $task) Stop-ScheduledTask $task -ErrorAction SilentlyContinue; & ([scriptblock]::Create($using:stopRecorded)) (Join-Path $b 'ui\run.pids'); Unregister-ScheduledTask $task -Confirm:$false -ErrorAction SilentlyContinue; Remove-Item $b -Recurse -Force -ErrorAction SilentlyContinue } -ArgumentList $base, $taskName
+    }
     # Release the lock last, and only when this capture took it.
     try {
         if ($haveLock) {
