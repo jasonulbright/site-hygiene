@@ -28,7 +28,7 @@ None.
 
 - A plain extract of the zip (no `suite-manifest.json`) makes no call to GitHub. A failed update check is ignored. The tool does not change a proxy setting.
 - The toast of an alert is local.
-- **Trust the SQL Server Certificate** is on by default. The connection is encrypted but the certificate is not checked.
+- The connection is encrypted and the tool validates the certificate of the SQL Server. **Trust the SQL Server Certificate** turns the check off. It is off by default.
 
 ## Troubleshooting
 

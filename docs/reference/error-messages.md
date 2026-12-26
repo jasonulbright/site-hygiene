@@ -35,6 +35,10 @@ None.
 | `The service <name> is disabled on <server>. It was not changed.` | Log file, after **Run Fix** of UPD-06 | The start type of the service changed after the scan. | Find out why the service is disabled, then change the start type yourself. |
 | `The pause must be a whole number of milliseconds from 0 to 60000.` | Message box `Scan` | The pause is not a number in range. | Type a whole number from 0 to 60000. |
 | `Fix failed - see log.` and `Some fixes failed - see log.` | Status bar | A fix script failed on the site. | Find `Fix failed [<check>]` in the log. |
+| `Run Fix refused.` followed by the reason | Log, status bar | There is no scan from this session, the scan is older than the limit, or the scan time is later than the clock. | Scan again. |
+| `Fix skipped [<check>] <object>. Skipped: <reason>` | Log | The finding is no longer true, or the check before the delete could not run. | Scan again. |
+| `Run Fix stopped by the user: ...` | Log | You selected **Cancel** during **Run Fix**. | Check the site, then scan again. |
+| `The connection to <server> failed because of the SQL Server certificate.` | Log | This computer does not trust the certificate, or the certificate does not name the server. | Install a trusted certificate on the SQL Server. In a lab, select **Trust the SQL Server Certificate**. |
 | `Scan cancelled.` and `Refresh cancelled.` | Status bar | You selected **Cancel** on the overlay. | Run again. |
 
 The images show a scan and a refresh on a computer without the console. The window stays open, the grids stay empty and the log names the cause.

@@ -71,7 +71,15 @@ The **New** column marks a finding that the previous scan did not have. The log 
 
 ![The Run Fix confirmation dialog](../images/run-fix-confirm.png)
 
-4. After **Yes**, the tool logs the script before it runs and the result after. The status bar shows `Fix(es) applied - rescan to confirm.` or `Some fixes failed - see log.` Run a scan to confirm the result.
+4. After **Yes**, the tool logs the script before it runs and the result after. The status bar shows `Fix(es) applied - rescan to confirm.` or `Some fixes failed or were skipped - see log.` Run a scan to confirm the result.
+
+**Run Fix** also protects the site in these ways:
+
+- It needs a scan from this session that is 24 hours old or less. See `FixMaxScanAgeHours` in [Settings](../reference/settings.md).
+- Before a statement that deletes, it checks again that the finding is still true. When it is not true, or the check cannot run, the fix is skipped and the log gives the reason.
+- It deletes applications, deployments and automatic deployment rules by ID, not by name.
+- It deletes an expired maintenance window only when exactly one window of the collection has the name and it is the window of the scan.
+- **Cancel** on the progress overlay stops the batch after the current step. The log names the fix that was interrupted. Check the site, then scan again.
 
 This guide does not run a fix. The dialog was opened and cancelled with **No** for the image. The result of a fix on a site was not checked.
 
@@ -125,7 +133,7 @@ A **stale reference** is a reference row of a task sequence that the site does n
 
 ![The window after an export](../images/findings-exported.png)
 
-The CSV and the HTML files carry the evidence, the recommendation and the fix script of each finding. The HTML file colors the severity.
+The CSV and the HTML files carry the evidence, the recommendation and the fix script of each finding. The HTML file colors the severity. In a CSV file, a text value that a spreadsheet reads as a formula gets a single quote in front of it.
 
 ## Options and settings of this page
 
@@ -157,6 +165,8 @@ The CSV and the HTML files carry the evidence, the recommendation and the fix sc
 | **Run Fix** is disabled. | No row is selected, or the finding has guidance only. | Select a row with a fix script. |
 | The grid is empty after a scan. | A filter hides the rows, or the scan found nothing. | Clear the filters. Select **Show Suppressed**. |
 | The status bar shows `Fix failed - see log.` | The fix script failed on the site. | Review the log line `Fix failed [<check>]`. |
+| The log shows `Run Fix refused.` | There is no scan from this session, or the scan is too old. | Scan again. |
+| The log shows `Fix skipped [<check>]`. | The finding is no longer true, or the check could not run. | View the reason in the log, then scan again. |
 | **Fix Supersedence** is disabled. | No SUP-01 row is selected, or the row shows `Fixed`. | Select a SUP-01 row. |
 | The window says `Nothing to remove.` | The reference is no longer broken, or the rule is gone. | Scan again. |
 | The window says `The edited document differs from the original in more than the broken rules, so nothing was changed.` | The serializer would change more than the rule. | Remove the reference in the console. |
