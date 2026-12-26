@@ -50,9 +50,9 @@ The [user guide](docs/index.md) walks every view, dialog and setting with images
   Devices views. Leave SQL Server blank in Options to skip them.
   **Site Database Account** in Options selects the signed-in account,
   another Windows account or a SQL Server login for that connection.
-  **Trust the SQL Server Certificate** is on by default: the connection
-  stays encrypted, but the server certificate is not validated. Clear it
-  in Options when this computer trusts the SQL Server certificate.
+  **Trust the SQL Server Certificate** is off by default: the tool
+  validates the certificate of the SQL Server. Select it in Options only
+  in a lab with a self-signed certificate.
 
 ## Quick Start
 
@@ -73,7 +73,8 @@ The [user guide](docs/index.md) walks every view, dialog and setting with images
    run. A pause between provider calls, in milliseconds, spaces the scan
    queries out on a busy SMS Provider; the default is 0.
 5. Select **Scan** on a Scan view, or **Refresh All** on a Live view.
-   **Cancel** on the progress overlay stops either one.
+   **Cancel** on the progress overlay stops either one. During **Run Fix**,
+   **Cancel** stops after the current step.
 
 ## Checks
 

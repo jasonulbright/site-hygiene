@@ -27,6 +27,15 @@ Run: `.\Invoke-Checks.ps1` (lint, tests, coverage floor 80%). It runs in CI on b
 | Theme rules | `Theme.Guard.Tests.ps1` | Parses the XAML, the XAML in the scripts, the scripts, the README and the guide, and creates no control. A blue background has a white foreground (also a selected row or cell and an accent button). No font size, weight, style or decoration depends on the theme, the titles of the site code and SMS Provider boxes are bold and 14 pt or more. Every button has a shared themed style and no literal color. No banned word in tooltips, UI strings, README and guide |
 | Lab | `Lab/Invoke-HygLab.ps1` | ZZTEST- collection, package and three applications on CM01: scan, then Run Fix with success, `-WhatIf`, a missing object, a first line that fails, a name with `[1]` and a name with a curly apostrophe. Also MNT-01 on one real maintenance task (records all 47 tasks, disables one recommended task, runs the fix, restores the flag, compares all tasks). Checks that nothing else changed |
 
+## Tests added on 2026-12-23 and after
+
+The counts at the top do not include these files.
+
+| File | What it covers |
+|---|---|
+| `Module.Hardening.Tests.ps1` | The scan age, the check before a delete, the delete by id, the stop of a fix batch and the SQL certificate default |
+| `StaGuard.Tests.ps1` | The relaunch of the start script in a single-threaded apartment |
+
 ## Window test guard
 
 Window tests open a window only when `SUITE_ALLOW_WINDOW_TESTS` is `1`. `Test-WindowTestsAllowed` (in `Tests/WindowHarness.ps1`) decides on this opt-in only. CI sets it. For a lab run, the operator sets it to `1` before running `Invoke-Checks.ps1`; the lab scripts do not set it and do not run the window suite. Otherwise the window tests report Skipped with the reason `SUITE_ALLOW_WINDOW_TESTS is not 1`, no runspace or window is created, and `Invoke-Checks.ps1` prints one line (`Window tests skipped: SUITE_ALLOW_WINDOW_TESTS is not 1.`) and still passes. The window tests add no module coverage, so the coverage floor is the same with or without them. `Tests/WindowGuard.Tests.ps1` tests the guard and checks that every test file that can open a window uses it. The text checks of the window XAML and of the dialog titles (the `Window XAML text` and `Dialog text` blocks) do not open a window, but they are in `Window.Tests.ps1`. They run when a direct Pester run includes that file. `Invoke-Checks.ps1` and a direct Pester run differ in how they treat the guarded tests. `Invoke-Checks.ps1` removes `Window.Tests.ps1` before discovery when `SUITE_ALLOW_WINDOW_TESTS` is not 1 or when `-SkipWindow` is used, and prints the skip message. The guarded tests and these text checks are then omitted from the run, not counted as skipped. A direct Pester run keeps the file and reports the guarded window tests as Skipped.

@@ -21,7 +21,9 @@ None.
 | `SiteCode` | **Site Code** (read-only when a site is chosen) | Empty. |
 | `SMSProvider` | **SMS Provider FQDN** | Empty. |
 | `SQLServer` | **SQL Server (Optional)** | Empty. |
-| `SqlTrustServerCertificate` | **Trust the SQL Server Certificate** | `true`. |
+| `SqlTrustServerCertificate` | **Trust the SQL Server Certificate** | `false`. |
+| `SqlTrustCertificateChosen` | Set when a person selects **Trust the SQL Server Certificate** in Options. Without it, the tool sets `SqlTrustServerCertificate` to `false`. | `false`. |
+| `FixMaxScanAgeHours` | Not in Options. The oldest scan, in hours, that **Run Fix** accepts, from 1 to 720. | `24`. |
 | `SiteDatabaseAccount` | **Site Database Account**: `SignedInAccount`, `WindowsAccount` or `SqlLogin` | Empty, which is the signed-in account. |
 | `SiteDatabaseUserName` | **User Name** | Empty. |
 | `SiteDatabasePasswordsProtected` | **Password**, encrypted with DPAPI for the Windows user, by site. Only in `SiteHygiene.prefs.json`. | Empty. |

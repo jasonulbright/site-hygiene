@@ -29,7 +29,7 @@ Select **Options** in the sidebar. The dialog opens on the **Connection** page. 
 | **Site Code** | The three-character site code, for example `MCM`. It is read-only when the launcher chose a site. See [Sites](#sites). |
 | **SMS Provider FQDN** | The server that has the SMS Provider role. The tool uses it for the provider connection of the console module. |
 | **SQL Server (Optional)** | The instance that hosts `CM_<site>`: `FQDN` or `FQDN\Instance`. Blank skips Client Health and Inactive Devices. |
-| **Trust the SQL Server Certificate** | On by default. The connection stays encrypted, but the server certificate is not validated. Clear it when this computer trusts the certificate. |
+| **Trust the SQL Server Certificate** | Off by default: the tool validates the certificate. When on, the connection stays encrypted, but the certificate is not checked, and a person on the network can then read the queries and the sign-in. Select it only in a lab with a self-signed certificate. A saved value of on that no person selected in Options is set to off, and the log says so. |
 | **Site Database Account** | The account of the site database connection: **Signed-in Windows Account** (default), **Another Windows Account** or **SQL Server Login**. See [Site database account](#site-database-account). |
 | **User Name** | `DOMAIN\user` or `user@domain` for another Windows account, or the name of the SQL Server login. |
 | **Password** | The password of that account. Leave it empty to keep the saved password. |
