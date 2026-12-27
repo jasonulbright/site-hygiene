@@ -4,6 +4,8 @@ $script:RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:ThemeProperty = @('FontSize', 'FontWeight', 'FontStyle', 'TextDecorations', 'FontFamily', 'FontStretch')
 $script:BannedPattern = '(?i)\b(easily|simply|seamless(ly)?|powerful|robust|streamline[sd]?|streamlining|quickly|just|effortless(ly)?|intuitive(ly)?|handy|helps you|allows you to)\b'
 
+. "$PSScriptRoot\SourceFiles.ps1"
+
 # True when a brush value names an accent or a blue color.
 function Test-BlueBrush {
     param([string]$Value)
@@ -42,10 +44,10 @@ function Get-SetterValue {
 # Every XAML document of the repository: the XAML files and the XAML here-strings of the scripts.
 function Get-XamlDocument {
     $docs = @()
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -Filter '*.xaml' -File -Recurse | Where-Object { $_.FullName.Substring($script:RepoRoot.Length + 1) -notmatch '^(\.claude|\.git)\\' })) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -Filter '*.xaml' -File -Recurse | Select-SourceFile -Root $script:RepoRoot | Where-Object { $_.FullName.Substring($script:RepoRoot.Length + 1) -notmatch '^(\.claude|\.git)\\' })) {
         $docs += [PSCustomObject]@{ Source = $f.Name; Text = (Get-Content -LiteralPath $f.FullName -Raw) }
     }
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -File -Recurse | Where-Object { $_.Extension -in '.ps1', '.psm1' -and $_.FullName.Substring($script:RepoRoot.Length + 1) -notmatch '^(\.claude|\.git|Tests|tools)\\' })) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -File -Recurse | Select-SourceFile -Root $script:RepoRoot | Where-Object { $_.Extension -in '.ps1', '.psm1' -and $_.FullName.Substring($script:RepoRoot.Length + 1) -notmatch '^(\.claude|\.git|Tests|tools)\\' })) {
         $raw = Get-Content -LiteralPath $f.FullName -Raw
         $i = 0
         foreach ($m in [regex]::Matches($raw, "(?s)@'\r?\n(\s*<[^\r\n]*Window.*?)\r?\n'@")) {
