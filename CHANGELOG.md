@@ -11,6 +11,7 @@
 - Never remove or change the capture lock of another owner.
 - Keep the files of a running capture when the lock wait ends.
 - Stop the processes of a capture that loses the lock.
+- Keep app run output out of the guard tests.
 
 ## [2026.12.24.0056] - 2026-12-24
 
