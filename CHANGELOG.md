@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Keep the names of lab objects that start with `CMCO-CANARY` out of the guide images. The capture leaves them out in the lab copy of the tool, and it saves no image that shows one.
+
+### Fixed
+
+- Never remove or change the capture lock of another owner.
+- Keep the files of a running capture when the lock wait ends.
+- Stop the processes of a capture that loses the lock.
+
 ## [2026.12.24.0056] - 2026-12-24
 
 ## 14 security and hardening fixes in Run Fix, SQL Server connections and exports

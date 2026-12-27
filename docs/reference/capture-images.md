@@ -44,6 +44,7 @@ A second run inside the command does the missing-console test on a copy of the t
 
 - The capture needs an interactive session on the lab computer. A locked session breaks it.
 - The images show the data of the lab site.
+- No saved image shows the name of a lab object that starts with `CMCO-CANARY`. The capture changes no such object. `tools\guide-capture\Add-CanaryFilter.ps1` changes only the copy of the tool on the lab computer, so that its lists leave these objects out. Before each image is saved, the capture reads the text of the window; on a hit it saves no image and the run fails.
 - The capture gives the tool its own data root inside the capture folder, so a run neither reads nor leaves site data in the profile of the lab account.
 
 ## Troubleshooting

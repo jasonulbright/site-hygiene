@@ -84,9 +84,42 @@ function Move-MouseAway($Win) {
     }
     if ($root.FindFirst('Descendants', $tipCond)) { Log 'TOOLTIP still shown after the mouse moved away; the next shot holds it' }
 }
+# D-72: no saved image shows the name of a protected lab object (CMCO-CANARY*). The capture reads these objects and changes none.
+# The lab copy of the app leaves them out of its lists (Add-CanaryFilter.ps1). This check is the backstop: before an image is
+# saved it reads the on-screen text of the window and of the other windows of its process. A hit saves no image and writes an
+# ERROR line, so the run fails. A window that cannot be read counts as a hit.
+function Test-CanaryShot($Win, [string]$Name) {
+    try {
+        if ($Win) {
+            $own = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $Win.Current.ProcessId)
+            $scopes = @($Win) + @($root.FindAll('Children', $own))
+        }
+        else { $scopes = @($root.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) }
+        $hit = $false
+        foreach ($scope in $scopes) {
+            foreach ($e in @($scope) + @($scope.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition))) {
+                # An element can go away between the search and the read; it is then not on the screen.
+                try {
+                    if ($e.Current.IsOffscreen) { continue }
+                    $text = [string]$e.Current.Name
+                    $value = $null
+                    if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { $text += ' ' + [string]$value.Current.Value }
+                }
+                catch [System.Windows.Automation.ElementNotAvailableException] { continue }
+                if ($text -match 'CMCO-CANARY') { $hit = $true; break }
+            }
+            if ($hit) { break }
+        }
+        if (-not $hit) { return $false }
+        Log ('ERROR: ' + $Name + ' shows a CMCO-CANARY name (D-72). The image is not saved.')
+    }
+    catch { Log ('ERROR: ' + $Name + ' could not be checked for CMCO-CANARY names (D-72): ' + $_.Exception.Message + '. The image is not saved.') }
+    return $true
+}
 function Shot($Win, [string]$Name, [switch]$Hover) {
     if (-not $Hover) { Move-MouseAway $Win; if ($Win.Current.ClassName -eq 'MetroWindow') { try { (Get-El $Win 'txtLog' -Quiet).SetFocus() } catch { $null = $_ } } }
     Start-Sleep -Milliseconds 1300
+    if (Test-CanaryShot $Win $Name) { return }
     $r = $Win.Current.BoundingRectangle
     $x = [int][Math]::Max(0, $r.X); $y = [int][Math]::Max(0, $r.Y)
     $w = [int][Math]::Min($r.Width, [System.Windows.Forms.SystemInformation]::VirtualScreen.Width - $x)
@@ -97,6 +130,7 @@ function Shot($Win, [string]$Name, [switch]$Hover) {
     Log ('shot {0} {1}x{2}' -f $Name, $w, $h)
 }
 function Shot-Screen([string]$Name) {
+    if (Test-CanaryShot $null $Name) { return }
     $s = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height; $g = [System.Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose()
     $b.Save((Join-Path $OutDir ($Name + '.png'))); $b.Dispose(); Log ('screen ' + $Name)
