@@ -56,8 +56,8 @@ function New-CmStub {
 function Remove-CmStub {
     param([string[]]$Name)
     foreach ($n in $Name) {
-        Remove-Item -Path "function:global:$n" -ErrorAction SilentlyContinue
-        # A stub set through function:global: can survive as a copy in the calling scope and shadow the real command.
+        # Remove-Item with a scope name in the path (function:global:Name) removes nothing and gives no error (Q-306).
+        # The path without it removes the nearest function. The loop also removes a copy that shadows the real command.
         $guard = 0
         while ($guard++ -lt 8 -and (Get-Command -Name $n -CommandType Function -ErrorAction SilentlyContinue)) {
             Remove-Item -Path "function:$n" -Force -ErrorAction SilentlyContinue

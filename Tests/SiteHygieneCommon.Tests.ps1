@@ -16,13 +16,12 @@ BeforeAll {
     Import-Module "$PSScriptRoot\..\Module\SiteHygieneCommon.psd1" -Force -DisableNameChecking
 
     function Remove-GlobalStub {
-        # A stub set through function:global: can survive the global removal
-        # as a copy in the calling session's scope, where it shadows the real
-        # command for every suite run after this one in the same process.
+        # A stub that stays shadows the real command for every suite run after
+        # this one in the same process.
         param([Parameter(Mandatory)][string]$Name)
-        Remove-Item -Path "function:global:$Name" -ErrorAction SilentlyContinue
+        # Remove-Item with a scope name in the path (function:global:Name) removes nothing and gives no error (Q-306).
         # function:<name> resolves through the scope chain, so the removal
-        # reaches the copy wherever it sits; the loop guards against several.
+        # reaches the stub wherever it sits; the loop guards against copies.
         $guard = 0
         while ($guard++ -lt 8 -and (Get-Command -Name $Name -CommandType Function -ErrorAction SilentlyContinue)) {
             Remove-Item -Path "function:$Name" -Force -ErrorAction SilentlyContinue

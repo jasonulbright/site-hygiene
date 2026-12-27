@@ -12,6 +12,7 @@
 - Keep the files of a running capture when the lock wait ends.
 - Stop the processes of a capture that loses the lock.
 - Keep app run output out of the guard tests.
+- Remove test stubs correctly in Windows PowerShell 5.1.
 
 ## [2026.12.24.0056] - 2026-12-24
 

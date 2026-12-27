@@ -212,7 +212,7 @@ Describe 'The task sequence dataset keeps the stale reference rows from the one 
             @(Get-HygLiveTaskSequence -Data $data).Count | Should -Be 1
             Should -Invoke -ModuleName SiteHygieneCommon Invoke-CMWmiQuery -Times 1 -Exactly
         }
-        finally { foreach ($s in $stubs) { Remove-Item -Path "function:global:$s" -ErrorAction SilentlyContinue } }
+        finally { foreach ($s in $stubs) { Remove-Item -Path "function:$s" -ErrorAction SilentlyContinue } }
     }
 }
 

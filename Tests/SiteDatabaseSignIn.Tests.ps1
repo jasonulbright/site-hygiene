@@ -163,7 +163,7 @@ Describe 'Site database reads with another account' {
             ($global:HygLogLines -join "`n") | Should -Not -BeLike '*signed-in account was used*'
             { Get-InactiveDevices -SQLServer 'sql01.example.com' -SiteCode 'AB1' -SignIn $refused } | Should -Throw '*No password is stored*'
         }
-        finally { Remove-Item -Path function:global:Invoke-Sqlcmd -ErrorAction SilentlyContinue }
+        finally { Remove-Item -Path function:Invoke-Sqlcmd -ErrorAction SilentlyContinue }
     }
 }
 
